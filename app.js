@@ -1,3 +1,8 @@
+import { wallet } from "./ledger.js";
+import { tracker } from "./tracking.js";
+import { diagram } from "./art.js";
+let mode = "line";
+const tracking = tracker(() => send);
 import { forecast, amap, risk } from "./providers.js";
 let started = false,
   send,
@@ -35,6 +40,7 @@ function update(data, selected) {
     alert("保存失败，请检查浏览器存储空间");
     return;
   }
+  if (db.index !== data.index) tracking.stop("");
   db = data;
   day = selected;
   render();
@@ -91,10 +97,11 @@ function render() {
 <div class="heading"><div><small>我的旅行　/　${esc(p.city || "自由行")}</small><h1>${esc(p.title)}</h1></div>
 <div class="tools"><button id="edit">编辑计划</button><button id="exporter">导出 JSON</button><button class="active" id="start">${started ? "返回规划" : "开始出行　↗"}</button></div></div>
 <nav>${days.map((d, i) => `<button data-day="${d}" class="${day === d ? "selected" : ""}">Day ${i + 1}　${d} 周${"日一二三四五六"[new Date(d).getUTCDay()]}</button>`).join("")}</nav>
-<div class="grid"><section class="canvas">
+<div id="wallet"></div><div class="grid"><section class="canvas">
 <div class="strip"><button id="weather">☁　${w ? esc(w.city) + " " + esc(w.temp) + "°C · 降水 " + esc(w.rain) + "%" : "天气 · 待查询"}　›</button><span>${home ? (home.returnTrip ? "返程 " : "末个固定点 ") + home.time : "未设返程"}</span></div>
-<div id="atlas"></div>
-<div class="mapbar"><small id="status">路线示意 · 非真实地理位置</small><button id="provider">高德地图</button><button id="locate" aria-label="单次定位">◎</button></div>
+<div class="switcher"><button data-map="road">道路图</button><button data-map="line">路线简图</button><button data-map="fun">Q 版地图</button></div><div id="atlas"></div>
+<div class="mapbar"><small id="status"></small><button id="provider">配置高德</button></div>
+<div class="tracking"><button id="locate"></button><button id="pause">暂停</button><button id="follow">跟随位置</button><button id="current">回到当前</button></div><small id="proximity"></small>
 <small id="geo" role="status"></small>
 <div class="zoom"><button id="plus" aria-label="放大">＋</button><button id="minus" aria-label="缩小">－</button><button id="fit">全程</button></div>
 <div class="details" id="details"></div>
@@ -130,11 +137,22 @@ ${leg(r, i)}
 ${w ? `降水概率 ${esc(w.rain)}% · 最大风速 ${esc(w.wind)} km/h<p>${+w.rain >= 40 ? "有降雨风险，带伞并优先室内项目。" : "出发前复查短时天气。"}${+w.wind >= 40 ? " 风较强，减少户外停留。" : ""}</p><small>${esc(w.source)} · 保存于 ${esc(w.updated)} · 缓存</small>` : "可手动填写或按城市查询预报。"}<br><a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather by Open-Meteo · GeoNames</a></div></section>`;
   $("article").scrollTop = previous;
   $("#exporter").onclick = exportPlan;
-  $("#locate").onclick = locate;
+  wallet({ p, day, rows, save, esc, field, modal, dialog, form });
+  tracking.bind();
+  $("#current").onclick = () => pick(Math.max(0, current), true);
+  document.querySelectorAll("[data-map]").forEach(
+    (btn) =>
+      (btn.onclick = () => {
+        if (mode === btn.dataset.map) return;
+        mode = btn.dataset.map;
+        draw(chosen || 0);
+      }),
+  );
   $("#weather").onclick = weather;
   $("#provider").onclick = provider;
   $("#start").onclick = () => {
     started = !started;
+    if (!started) tracking.stop();
     document.body.classList.toggle("started", started);
     $("#start").textContent = started ? "返回规划" : "开始出行　↗";
     pick(Math.max(0, current), true);
@@ -148,21 +166,38 @@ function leg(r, i) {
   return `<div class="leg">${esc(r.mode || "待安排")} · ${r.actual ? "实际 " + esc(r.actual) + " 分" : r.duration ? "预计 " + esc(r.duration) + " 分" : "计划"} ${r.wait ? "＋ 等候 " + esc(r.wait) + " 分" : ""} <span class="${margin.startsWith("余量") ? "" : "warn"}">${margin}</span> ${r.mode === "铁路" ? '<a href="https://www.12306.cn/" target="_blank" rel="noreferrer">12306 ↗</a>' : ""}</div>`;
 }
 function draw(index) {
+  tracking.detach();
   send = null;
-  const cols = Math.min(rows.length || 1, innerWidth < 800 ? 3 : 5),
-    lines = Math.ceil(rows.length / cols) || 1;
-  const points = rows.map((r, i) => {
-    const line = Math.floor(i / cols);
-    return [
-      (line % 2 ? cols - 1 - (i % cols) : i % cols) * 140 + 80,
-      55 + line * 96,
-    ];
-  });
-  const W = cols * 140 + 20,
-    H = lines * 96 + 30;
-  $("#atlas").innerHTML = rows.length
-    ? `<svg viewBox="0 0 ${W} ${H}" aria-label="可缩放站序图"><polyline fill="none" stroke="#fff" stroke-width="12" points="${points.join(" ")}"/><polyline fill="none" stroke="#3474f5" stroke-width="5" stroke-linejoin="round" points="${points.join(" ")}"/>${points.map(([a, b], i) => `<g role="button" tabindex="0" data-id="${i}" transform="translate(${a} ${b})"><circle r="19"/><text y="6">${i + 1}</text><text y="40" class="label">${esc(rows[i].place.slice(0, 7))}</text></g>`).join("")}</svg>`
-    : "<h3>添加站点后，这里会生成路线</h3>";
+  window.onmessage = null;
+  tracking.refresh();
+  const road = mode === "road",
+    fun = mode === "fun";
+  $(".canvas").dataset.mode = mode;
+  document
+    .querySelectorAll("[data-map]")
+    .forEach((btn) =>
+      btn.setAttribute("aria-pressed", btn.dataset.map === mode),
+    );
+  $("#status").textContent = road
+    ? "未接入道路规划或路况"
+    : fun
+      ? "趣味示意 · 非地理比例"
+      : "换乘简图 · 非地理比例";
+  $("#provider").hidden = !road;
+  $("#provider").textContent = "配置高德";
+  $(".zoom").hidden = road;
+  $("#plus").hidden = $("#minus").hidden = false;
+  const { points, W, H, lines, html } = diagram(rows, fun, esc);
+  $("#atlas").innerHTML = road
+    ? '<div class="offline"><svg width="68" height="66" viewBox="0 0 64 64"><path d="M7 15L24 8L41 16L57 9V48L41 55L24 47L7 54ZM24 8V47M41 16V55" stroke="#72ddff" fill="none" stroke-width="3"/></svg><b>尚未启用道路底图</b><small>配置高德，或点下方导航打开地图</small></div>'
+    : rows.length
+      ? html
+      : "<h3>添加站点后，这里会生成路线</h3>";
+  if (road) {
+    recenter = () => {};
+    pick(index, false);
+    return;
+  }
   let zoom = 1,
     left = 0,
     top = 0;
@@ -205,7 +240,7 @@ function draw(index) {
       apply();
     };
     svg.onpointerup = svg.onpointercancel = () => (drag = null);
-    svg.querySelectorAll("g").forEach((g, i) => {
+    svg.querySelectorAll("g[data-id]").forEach((g, i) => {
       g.onclick = () => pick(i, true);
       g.onkeydown = (e) => {
         if (e.key === "Enter") pick(i, true);
@@ -217,7 +252,7 @@ function draw(index) {
   if (svg) {
     const target = () =>
       Math.max(1, (H * svg.clientWidth) / (W * svg.clientHeight));
-    scale(Math.min(target(), Math.max(1, lines / 3)));
+    scale(Math.min(target(), Math.max(1, lines / 2)));
   }
 }
 function pick(i, scroll) {
@@ -228,16 +263,18 @@ function pick(i, scroll) {
     .querySelectorAll(".row")
     .forEach((el, j) => el.classList.toggle("chosen", i === j));
   document
-    .querySelectorAll("#atlas g")
+    .querySelectorAll("#atlas g[data-id]")
     .forEach((el, j) => el.classList.toggle("chosen", i === j));
   $("#details").innerHTML =
-    `<div><small>站点 ${i + 1}　 /　 ${x.time}</small><b>${esc(x.place)}</b>${leg(x, i)}</div>${nav(x)}导航 ↗</a>`;
+    `<div><small>${x.state || (x === rows.find((r) => !r.state) ? "当前" : "站点")} ${i + 1}　 /　 ${x.time}</small><b>${esc(x.place)}</b>${leg(x, i)}</div>${nav(x)}导航 ↗</a>`;
   if (scroll) {
     const el = $("#row" + i);
     $("article").scrollTop = el.offsetTop;
   }
-  if (send) send({ focus: i });
-  else recenter();
+  if (send) {
+    $("#proximity").textContent = "";
+    send({ focus: i });
+  } else recenter();
 }
 
 const dialog = $("dialog"),
@@ -532,14 +569,14 @@ function storeWeather(w) {
 }
 function provider() {
   if (send) {
-    render();
+    draw(chosen);
     return;
   }
   modal(
     "高德地图 · 本地调试",
     "<p>保存即同意加载高德 SDK，并将当天 " +
       rows.length +
-      " 个地点名称发给高德检索。仅展示首个匹配与直线连线，请核对地点。密钥仅供本次视图使用，修改行程后恢复示意图。</p>" +
+      " 个地点名称发给高德检索。仅展示首个匹配地点，请核对地点。密钥仅供本次视图使用，修改行程后恢复示意图。</p>" +
       field(
         "key",
         "Web 端 JS API Key",
@@ -558,8 +595,11 @@ function provider() {
       const atlas = $("#atlas"),
         status = $("#status");
       status.textContent = "正在加载高德地图…";
-      $("#provider").textContent = "回示意图";
-      $("#plus").hidden = $("#minus").hidden = true;
+      $("#provider").textContent = "断开地图";
+      $(".zoom").hidden = false;
+      $("#plus").onclick = () => send?.({ zoom: 1 });
+      $("#minus").onclick = () => send?.({ zoom: -1 });
+      $("#fit").onclick = () => send?.({ fit: true });
       atlas.innerHTML =
         '<iframe title="高德地图" sandbox="allow-scripts"></iframe>';
       send = amap(
@@ -568,37 +608,9 @@ function provider() {
         (i) => pick(i, true),
         (msg) => (status.textContent = msg),
       );
+      tracking.refresh();
       queueMicrotask(() => form.replaceChildren());
     },
-  );
-}
-function locate() {
-  const geo = $("#geo");
-  geo.textContent = "正在请求单次定位…";
-  const fail = () =>
-    (geo.textContent = "定位不可用或未获授权，仍可按地点打开高德。");
-  if (!navigator.geolocation) return fail();
-  navigator.geolocation.getCurrentPosition(
-    ({ coords: c }) => {
-      geo.textContent =
-        "仅本页 · " +
-        c.latitude.toFixed(5) +
-        ", " +
-        c.longitude.toFixed(5) +
-        " ±" +
-        Math.round(c.accuracy) +
-        "m";
-      if (
-        geo.isConnected &&
-        send &&
-        confirm("向高德发送此 GPS 坐标并转换为地图位置？")
-      ) {
-        send({ gps: [c.longitude, c.latitude] });
-        geo.textContent = "已向高德发送坐标";
-      }
-    },
-    fail,
-    { timeout: 10000 },
   );
 }
 $("#library").onclick = () => {
@@ -610,7 +622,7 @@ $("#library").onclick = () => {
           `<button type="button" class="trip" data-trip="${i}">${esc(q.title)}<small>${esc(q.city || "自由行")} · ${q.items[0]?.date || "待安排"} · ${q.items.length} 站</small></button>`,
       )
       .join("") +
-    '<p>仅本机保存。导出 JSON 可交给可信的人导入，文件包含完整行程。暂不支持公开链接或云同步。</p><button type="button" id="close">关闭</button>';
+    '<p>仅本机保存。导出 JSON 可交给可信的人导入，文件包含完整行程和账本。暂不支持公开链接或云同步。</p><button type="button" id="close">关闭</button>';
   form.querySelectorAll(".trip").forEach(
     (el, index) =>
       (el.onclick = () => {

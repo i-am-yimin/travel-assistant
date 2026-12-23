@@ -59,7 +59,24 @@ export function amap(frame, options, onPick, status) {
   window.onmessage = (e) => {
     if (e.source !== frame.contentWindow) return;
     clearTimeout(timeout);
-    if (Number.isInteger(e.data.pick)) onPick(e.data.pick);
+    if (Number.isInteger(e.data.pick)) {
+      onPick(e.data.pick);
+      if (
+        e.data.name &&
+        confirm(
+          "核对第 " +
+            (e.data.pick + 1) +
+            " 站：" +
+            e.data.name +
+            " " +
+            e.data.address +
+            "。确定为目标地点？仅在共享位置时估算直线距离。",
+        )
+      )
+        send({ verify: e.data.pick });
+    }
+    if (e.data.proximity)
+      document.querySelector("#proximity").textContent = e.data.proximity;
     if (e.data.status) status(e.data.status);
   };
   return send;

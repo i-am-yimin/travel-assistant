@@ -689,3 +689,316 @@ textarea {
   max-width: 240px;
   max-height: 178px;
 }
+
+.switcher,
+.tracking {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.switcher {
+  margin: 10px auto 0;
+  padding: 4px;
+  background: var(--glass);
+  border-radius: 16px;
+  backdrop-filter: blur(14px);
+  z-index: 1;
+}
+.canvas .switcher button {
+  background: none;
+  box-shadow: none;
+  border: 0;
+  padding: 8px 16px;
+  font-weight: 600;
+}
+.canvas .switcher [aria-pressed="true"] {
+  background: #215ff2;
+  color: #fff;
+}
+.canvas .tracking button {
+  font-size: 13px;
+  padding: 9px 12px;
+}
+.tracking {
+  margin: 6px 0;
+}
+#current {
+  margin-left: auto;
+}
+.canvas .recording {
+  background: #b72837;
+  color: white;
+}
+#geo:not(:empty),
+#proximity:not(:empty) {
+  display: block;
+  padding: 6px;
+  border-radius: 9px;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+#atlas g[data-id] .picture circle {
+  stroke: #473f53;
+  fill: #ffc36b;
+}
+#atlas .badge circle {
+  fill: #fff;
+  stroke: #3064ba;
+}
+#atlas .badge text {
+  fill: #233248;
+  stroke: none;
+}
+#atlas .now .badge circle {
+  stroke: #009875;
+  fill: #a2ffe6;
+}
+#atlas .past {
+  opacity: 0.62;
+}
+#atlas .chosen .badge circle {
+  fill: #1554dc;
+  stroke: white;
+  filter: drop-shadow(0 2px 6px #3675ff80);
+}
+#atlas .chosen .badge text {
+  fill: #fff;
+}
+#atlas .transfer {
+  fill: var(--paper);
+  stroke: #5e7daf;
+  stroke-width: 2;
+}
+#atlas .caption {
+  font-size: 15px;
+  fill: var(--ink);
+  stroke: var(--lake);
+  paint-order: stroke;
+  stroke-width: 4px;
+}
+#atlas svg {
+  max-height: none;
+  max-width: none;
+}
+#atlas svg:has(g[data-id]:only-of-type) {
+  max-width: 330px;
+  max-height: 280px;
+}
+.canvas[data-mode="fun"] {
+  background-color: #fcf3d8;
+  background-image: radial-gradient(#dfcba7 1px, transparent 1px);
+  background-size: 15px 15px;
+  --lake: #fcf3d8;
+  --ink: #513d35;
+  color: var(--ink);
+  --sub: #694a3f;
+  --glass: #ffffffed;
+  --blue: #90412d;
+}
+.canvas[data-mode="fun"]:before {
+  background:
+    radial-gradient(ellipse at 100% 15%, #a0e0cb, transparent 45%),
+    radial-gradient(ellipse at 0% 90%, #ffbc9277, transparent 42%);
+}
+.canvas[data-mode="fun"] .switcher [aria-pressed="true"] {
+  background: #b94427;
+}
+.canvas[data-mode="fun"] .label {
+  font-weight: 800;
+  font-size: 17px;
+}
+.canvas[data-mode="road"] {
+  background: radial-gradient(ellipse at center, #234775, #0b2041);
+  color: #f4faff;
+  --sub: #cbdef5;
+  --blue: #98f2ff;
+  --glass: #203c64f5;
+}
+.canvas[data-mode="road"] .zoom {
+  position: static;
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.offline {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  text-align: center;
+}
+#atlas .offline svg {
+  position: static;
+  width: 56px;
+  height: 56px;
+}
+.canvas {
+  min-height: 590px;
+}
+.mapbar {
+  margin: 0;
+}
+#atlas {
+  min-height: 170px;
+}
+.grid,
+.started .grid {
+  min-height: 670px;
+}
+.canvas .zoom {
+  bottom: 240px;
+}
+@media (max-width: 799px) {
+  .grid,
+  .started .grid {
+    min-height: 0;
+  }
+  .canvas,
+  .started .canvas {
+    height: auto;
+    min-height: 0;
+  }
+  #atlas {
+    min-height: 245px;
+  }
+  #atlas:has(iframe) {
+    min-height: 340px;
+  }
+  .canvas .switcher button {
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+  .canvas .zoom,
+  .started .zoom {
+    position: static;
+    display: flex;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .canvas .zoom button {
+    padding: 6px 13px;
+  }
+  .canvas .tracking button {
+    padding: 9px 7px;
+    font-size: 12px;
+  }
+  .canvas .mapbar {
+    margin-top: 0;
+    margin-bottom: 3px;
+  }
+  .started .details {
+    display: flex;
+  }
+  .started .canvas #atlas {
+    min-height: 208px;
+  }
+  .started .canvas #atlas:has(iframe) {
+    min-height: 310px;
+  }
+}
+
+#wallet {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+#quick {
+  background: #103c56;
+  color: white;
+}
+.billTotal {
+  background: #123a55;
+  color: #fff;
+  padding: 15px;
+  border-radius: 18px;
+  margin: 10px 0;
+}
+.billTotal b {
+  font: 700 28px monospace;
+  display: block;
+}
+.bill {
+  display: block;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  margin-top: 6px;
+  background: var(--glass);
+}
+.bill small {
+  display: block;
+}
+.pair,
+.chart {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.chart {
+  grid-template-columns: auto minmax(40px, 1fr) auto;
+  align-items: center;
+  margin: 6px 0;
+}
+.chart progress {
+  margin: 0;
+  height: 12px;
+  accent-color: var(--blue);
+}
+input[name="amount"] {
+  font-size: 28px;
+  font-weight: 700;
+}
+details {
+  padding: 8px 0 18px;
+}
+summary {
+  cursor: pointer;
+  margin-bottom: 10px;
+}
+#deleteBill {
+  color: #ca4734;
+  margin-bottom: 10px;
+}
+#atlas .transfer {
+  fill: var(--lake);
+}
+@media (min-width: 800px) {
+  main {
+    position: relative;
+  }
+  #wallet {
+    justify-content: flex-end;
+    margin-top: -60px;
+    pointer-events: none;
+    min-height: 50px;
+    align-items: center;
+  }
+  #wallet button {
+    pointer-events: auto;
+  }
+  nav {
+    margin-right: 330px;
+  }
+  .started #wallet {
+    margin: 0 0 8px;
+  }
+}
+@media (max-width: 799px) {
+  .started #wallet {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    padding: 5px 0;
+    background: var(--bg);
+  }
+  #wallet button {
+    padding: 8px 10px;
+  }
+}
+
+#atlas svg:has(g[data-id]) {
+  max-width: none;
+  max-height: none;
+}

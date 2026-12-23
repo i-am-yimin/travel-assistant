@@ -1,5 +1,10 @@
 // Isolated map frame. Only selected place names and explicitly shared coordinates enter this context.
 const notify = (status) => parent.postMessage({ status }, "*");
+let serial = 0,
+  me,
+  selected,
+  verified,
+  fix;
 let map,
   markers = [],
   started = false;
@@ -7,20 +12,57 @@ window.onmessage = async (e) => {
   if (e.source !== parent || e.origin !== location.origin) return;
   const { key, secret, places, focus, fit, gps } = e.data;
   if (!key) {
+    if (Number.isInteger(e.data.verify) && e.data.verify === selected) {
+      verified = selected;
+      distance();
+      return;
+    }
+    if (e.data.clear) {
+      serial++;
+      me?.setMap(null);
+      me = null;
+      fix = null;
+      verified = null;
+      return;
+    }
     if (!map) return;
+    if (e.data.zoom) map.setZoom(map.getZoom() + e.data.zoom);
+    if (Number.isInteger(focus) && selected !== focus) {
+      selected = focus;
+      verified = null;
+    }
     if (fit) map.setFitView();
     if (markers[focus]) map.setZoomAndCenter(15, markers[focus].getPosition());
-    if (gps)
+
+    if (gps) {
+      const token = ++serial;
       AMap.convertFrom(gps, "gps", (state, r) => {
-        if (state !== "complete" || !r.locations?.length)
+        if (token !== serial) return;
+        if (state !== "complete" || !r.locations?.length) {
+          fix = null;
+          me?.setMap(null);
+          me = null;
           return notify("定位转换失败");
-        new AMap.Marker({
-          map,
-          position: r.locations[0],
-          label: { content: "我的位置" },
-        });
-        map.setZoomAndCenter(15, r.locations[0]);
+        }
+        const point = r.locations[0];
+        fix = { point, accuracy: e.data.accuracy, at: Date.now() };
+        if (!me)
+          me = new AMap.Marker({
+            map,
+            position: point,
+            zIndex: 220,
+            content: '<div id="me">●</div>',
+          });
+        else me.setPosition(point);
+        const icon = document.querySelector("#me");
+        if (icon) {
+          icon.textContent = e.data.angle === null ? "●" : "▲";
+          icon.style.transform = "rotate(" + (e.data.angle || 0) + "deg)";
+        }
+        if (e.data.follow) map.setZoomAndCenter(16, point);
+        distance();
       });
+    }
     return;
   }
   if (started) return;
@@ -57,7 +99,16 @@ window.onmessage = async (e) => {
             label: { content: String(i + 1) },
           });
           marker.on("click", () => {
-            parent.postMessage({ pick: i }, "*");
+            selected = i;
+            verified = null;
+            parent.postMessage(
+              {
+                pick: i,
+                name: poi.name,
+                address: typeof poi.address === "string" ? poi.address : "",
+              },
+              "*",
+            );
             notify(i + 1 + " · " + poi.name + " · 首个匹配，请核对");
           });
           markers[i] = marker;
@@ -68,13 +119,6 @@ window.onmessage = async (e) => {
         );
         await new Promise((resolve) => setTimeout(resolve, 550));
       }
-      if (path.length > 1)
-        new AMap.Polyline({
-          map,
-          path,
-          strokeColor: "#2163ee",
-          strokeStyle: "dashed",
-        });
       if (path.length) map.setFitView();
       else notify("无匹配，请检查网络、授权和地点名称");
     } catch {
@@ -83,3 +127,25 @@ window.onmessage = async (e) => {
   };
   document.head.append(script);
 };
+
+function distance() {
+  if (
+    !fix ||
+    Date.now() - fix.at > 60000 ||
+    verified == null ||
+    verified !== selected ||
+    !markers[selected]
+  )
+    return;
+  let msg = "定位精度不足，无法判断到达";
+  if (Number.isFinite(fix.accuracy) && fix.accuracy <= 50) {
+    const meters = fix.point.distance(markers[selected].getPosition());
+    if (Number.isFinite(meters))
+      msg =
+        "距已核对站点直线约 " +
+        Math.round(meters) +
+        " 米" +
+        (meters + fix.accuracy <= 100 ? " · 可能到达，请自行确认" : "");
+  }
+  parent.postMessage({ proximity: msg }, "*");
+}

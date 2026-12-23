@@ -1,3 +1,4 @@
+import { accounts } from "./ledger.js";
 export const example = {
   title: "湖畔慢游",
   city: "杭州",
@@ -35,6 +36,7 @@ export function validate(p) {
   )
     throw Error("计划格式不正确");
   return {
+    ...accounts(p),
     title: p.title,
     city: str(p.city) ? p.city : "",
     weather: Array.isArray(p.weather)
