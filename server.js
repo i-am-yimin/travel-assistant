@@ -4,6 +4,9 @@ const port = Number(process.env.PORT || 4173);
 const types = new Map(
   Object.entries({
     "/": "text/html",
+    "/providers.js": "text/javascript",
+    "/map.js": "text/javascript",
+    "/map.html": "text/html",
     "/style.css": "text/css",
     "/app.js": "text/javascript",
     "/model.js": "text/javascript",
@@ -30,9 +33,12 @@ http
         .writeHead(200, {
           "Content-Type": types.get(path) + "; charset=utf-8",
           "Cache-Control": "no-store",
-          "Cross-Origin-Resource-Policy": "same-origin",
+          "Cross-Origin-Resource-Policy":
+            path === "/map.js" ? "cross-origin" : "same-origin",
           "Content-Security-Policy":
-            "default-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+            path === "/map.html"
+              ? "default-src 'self' https://*.amap.com https://*.autonavi.com data: blob:; script-src 'self' https://*.amap.com https://*.autonavi.com 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline' 'self' https://*.amap.com; frame-ancestors 'self'"
+              : "default-src 'self'; connect-src 'self' https://geocoding-api.open-meteo.com https://api.open-meteo.com; frame-ancestors 'none'; base-uri 'none'",
           "Referrer-Policy": "no-referrer",
         })
         .end(body.replace(/^\uFEFF/, ""));

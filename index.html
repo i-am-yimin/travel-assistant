@@ -3,24 +3,29 @@
   <meta charset="utf-8" /><meta
     name="viewport"
     content="width=device-width,initial-scale=1"
-  /><title>行笺 · 旅行手记</title
+  /><link rel="icon" href="data:," /><title>行笺 · 旅行助手</title
   ><link rel="stylesheet" href="style.css" />
   <header>
-    <strong>◈ 行笺</strong
-    ><select id="plans" aria-label="切换计划"></select
-    ><button id="create">＋ 新旅行</button
+    <strong
+      ><svg width="34" height="34" viewBox="0 0 36 36">
+        <rect width="36" height="36" rx="12" fill="#2665ff" />
+        <path d="M6 21 29 7 20 30 16 20Z" fill="white" />
+        <path d="M16 20 29 7 12 24" fill="#5ee9db" /></svg
+      >行笺</strong
+    ><button id="library">我的旅行</button
+    ><select hidden id="plans" aria-label="切换计划"></select
+    ><button id="importer">导入</button
+    ><input type="file" accept=".json" hidden /><button
+      id="create"
+      class="active"
+    >
+      ＋ 创建旅行</button
     ><button id="theme" aria-label="明暗模式">◐</button>
   </header>
-  <main></main>
+  <main>正在读取本机行程…</main>
   <footer>
-    <button id="importer">导入 JSON</button
-    ><input type="file" accept=".json" hidden /><button id="exporter">
-      导出 JSON</button
-    ><button id="locate">◎ 获取我的位置</button>
-    <p id="geo">
-      定位默认关闭，仅本页显示。高德将收到你点击的地点名称，请核对同名地点后导航。
-    </p>
-    个人计划 · 时间按北京时间显示 · 车票与活动均待核实，无实时路况或票务数据
+    仅本机保存 · 北京时间 · 导航会向高德发送所选地名 · 车票与活动待核实 ·
+    无实时交通或票务数据
   </footer>
   <dialog><form></form></dialog>
   <script type="module" src="app.js"></script>

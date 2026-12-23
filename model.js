@@ -1,5 +1,6 @@
 export const example = {
   title: "湖畔慢游",
+  city: "杭州",
   budget: "约 ¥200",
   memo: "示例计划 · 记得带相机",
   items: [
@@ -35,10 +36,36 @@ export function validate(p) {
     throw Error("计划格式不正确");
   return {
     title: p.title,
+    city: str(p.city) ? p.city : "",
+    weather: Array.isArray(p.weather)
+      ? p.weather
+          .filter(
+            (w) =>
+              w &&
+              [
+                w.date,
+                w.city,
+                w.source,
+                w.updated,
+                w.temp,
+                w.wind,
+                w.rain,
+              ].every(str),
+          )
+          .map(({ date, city, source, updated, temp, wind, rain }) => ({
+            date,
+            city,
+            source,
+            updated,
+            temp,
+            wind,
+            rain,
+          }))
+      : [],
     budget: p.budget,
     memo: p.memo,
     items: p.items
-      .map(({ date, time, place, note, fixed, state }) => {
+      .map(({ date, time, place, note, fixed, state, ...leg }) => {
         if (
           ![date, time, place, note].every(str) ||
           !place.trim() ||
@@ -49,7 +76,21 @@ export function validate(p) {
           !["", "完成", "跳过"].includes(state)
         )
           throw Error("站点格式不正确");
-        return { date, time, place, note, fixed, state };
+
+        const clean = (key) => (str(leg[key]) ? leg[key] : "");
+        return {
+          date,
+          time,
+          place,
+          note,
+          fixed,
+          state,
+          mode: clean("mode"),
+          duration: clean("duration"),
+          wait: clean("wait"),
+          actual: clean("actual"),
+          returnTrip: leg.returnTrip === true,
+        };
       })
       .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
   };
