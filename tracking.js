@@ -19,11 +19,13 @@ export function tracker(getFrame) {
     $("#geo").title = notice;
   }
   function detach() {
+    if (sharing)
+      notice = notice.replace(/^已同意共享至高德|^共享至高德/, "仅本页");
     sharing = follow = false;
     getFrame()?.({ clear: true });
     if ($("#proximity")) $("#proximity").textContent = "";
   }
-  function stop(msg = "已停止定位") {
+  function stop(msg = watch === null ? "" : "已停止定位") {
     generation++;
     if (watch !== null) navigator.geolocation?.clearWatch(watch);
     clearTimeout(expiry);
@@ -34,7 +36,10 @@ export function tracker(getFrame) {
     refresh();
   }
   function transmit() {
-    if (sharing && last) getFrame()?.({ ...last, follow });
+    if (sharing && last) {
+      $("#proximity").textContent = "";
+      getFrame()?.({ ...last, follow });
+    }
   }
   function toggle() {
     if (watch !== null) return stop();
@@ -95,7 +100,7 @@ export function tracker(getFrame) {
     $("#follow").onclick = () => {
       if (sharing) {
         detach();
-        stop("已暂停跟随和定位");
+        refresh();
         return;
       }
       if (

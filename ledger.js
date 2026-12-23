@@ -79,9 +79,9 @@ export function wallet({
   const $ = (s) => document.querySelector(s);
   const money = (n) => "¥" + format(n);
   const buttons =
-    '<button id="quick">＋ 记一笔</button><button id="book">账本 · 当日 ' +
+    '<button id="quick">记一笔</button><button id="book">账本<span> · 当日 ' +
     money(daily) +
-    "</button>";
+    "</span></button>";
   $("#wallet").innerHTML = buttons;
   function edit(index) {
     const x = expenses[index] || {};
@@ -224,6 +224,7 @@ ${expenses
         }),
     );
     dialog.showModal();
+    dialog.scrollTop = 0;
   }
   $("#quick").onclick = () => edit();
   $("#book").onclick = book;

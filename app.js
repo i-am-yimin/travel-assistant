@@ -1,3 +1,5 @@
+import { landscape, tools } from "./journey.js";
+let screen = "home";
 import { wallet } from "./ledger.js";
 import { tracker } from "./tracking.js";
 import { diagram } from "./art.js";
@@ -40,7 +42,11 @@ function update(data, selected) {
     alert("保存失败，请检查浏览器存储空间");
     return;
   }
-  if (db.index !== data.index) tracking.stop("");
+  if (db.index !== data.index) {
+    tracking.stop("");
+    screen = data.list[data.index].items.length ? "home" : "plan";
+    started = false;
+  }
   db = data;
   day = selected;
   render();
@@ -94,10 +100,15 @@ function render() {
     .filter((s, i) => !rows[i].state && s && !s.startsWith("余量"));
   const previous = $("article")?.scrollTop || 0;
   $("main").innerHTML = `
-<div class="heading"><div><small>我的旅行　/　${esc(p.city || "自由行")}</small><h1>${esc(p.title)}</h1></div>
-<div class="tools"><button id="edit">编辑计划</button><button id="exporter">导出 JSON</button><button class="active" id="start">${started ? "返回规划" : "开始出行　↗"}</button></div></div>
-<nav>${days.map((d, i) => `<button data-day="${d}" class="${day === d ? "selected" : ""}">Day ${i + 1}　${d} 周${"日一二三四五六"[new Date(d).getUTCDay()]}</button>`).join("")}</nav>
-<div id="wallet"></div><div class="grid"><section class="canvas">
+<section id="home">
+<div class="cover">${landscape()}<div class="intro"><small>${days[0] || "待定日期"}　·　${days.length} 天　·　${p.items.length} 站</small><h1>${esc(p.title)}</h1>
+<p>${x ? "从 " + esc(x.place) + " 开始，" + (home ? home.time + " " + (home.returnTrip ? "返程" : "固定安排") : "按你的节奏出发。") : rows.length ? "今天的行程已处理完成" : "先添加想去的地方，再安排时间。"}</p>
+<div class="tools"><button id="start" class="active">${rows.length ? "开始出行" : "添加第一站"}</button><button data-view="plan">查看计划</button></div></div></div>
+<h2>旅行准备</h2><div class="menu"><button id="check">行前清单 <small>${p.checks?.length || 0}/5　›</small></button><button id="offline">保存离线行程 <small>TXT　↓</small></button><button id="review">旅行回顾　›</button></div>
+</section>
+<div class="planTitle"><h1>${esc(p.title)}</h1><div><button id="edit">编辑计划</button><button id="exporter">导出 JSON</button></div></div>
+<nav>${days.map((d, i) => `<button data-day="${d}" class="${day === d ? "selected" : ""}">Day ${i + 1}　${d} 周${"日一二三四五六"[new Date(d).getUTCDay()]}</button>`).join("")}<button id="sky">天气</button></nav>
+<div class="dock"><button data-view="home">概览</button><button data-view="plan">行程</button><button data-view="trip">出行</button><div id="wallet"></div></div><div class="grid"><section class="canvas">
 <div class="strip"><button id="weather">☁　${w ? esc(w.city) + " " + esc(w.temp) + "°C · 降水 " + esc(w.rain) + "%" : "天气 · 待查询"}　›</button><span>${home ? (home.returnTrip ? "返程 " : "末个固定点 ") + home.time : "未设返程"}</span></div>
 <div class="switcher"><button data-map="road">道路图</button><button data-map="line">路线简图</button><button data-map="fun">Q 版地图</button></div><div id="atlas"></div>
 <div class="mapbar"><small id="status"></small><button id="provider">配置高德</button></div>
@@ -116,9 +127,9 @@ function render() {
         ? "行程已处理完毕"
         : "旅行准备就绪，添加第一站吧。"
   }
-<progress max="${rows.length || 1}" value="${n}"></progress></div>
+<small class="count">已处理 ${n}/${rows.length}　${home ? (home.returnTrip ? "返程 " : "固定 ") + home.time : ""}</small><progress max="${rows.length || 1}" value="${n}"></progress></div>
 <div class="heading"><b>行程 ${n}/${rows.length}</b><div><button id="delay" ${x ? "" : "disabled"}>延误重排</button> <button id="add">＋ 加站</button></div></div>${warnings.length ? '<button class="warning" id="risks">' + warnings.length + " 处时间紧张，查看详情　›</button>" : ""}
-<article>${rows
+<div class="actions"><button id="adjust">临时调整</button><button id="undo">撤销调整</button></div><article>${rows
     .map(
       (
         r,
@@ -138,6 +149,8 @@ ${w ? `降水概率 ${esc(w.rain)}% · 最大风速 ${esc(w.wind)} km/h<p>${+w.r
   $("article").scrollTop = previous;
   $("#exporter").onclick = exportPlan;
   wallet({ p, day, rows, save, esc, field, modal, dialog, form });
+  tools({ p, day, rows, modal, form, dialog, save, esc });
+  $(".summary").prepend($(".strip"));
   tracking.bind();
   $("#current").onclick = () => pick(Math.max(0, current), true);
   document.querySelectorAll("[data-map]").forEach(
@@ -149,16 +162,40 @@ ${w ? `降水概率 ${esc(w.rain)}% · 最大风速 ${esc(w.wind)} km/h<p>${+w.r
       }),
   );
   $("#weather").onclick = weather;
+  if (!$("#sky"))
+    $("nav").insertAdjacentHTML("beforeend", '<button id="sky">天气</button>');
+  $("#sky").onclick = weather;
+  $("#sky").textContent = w ? w.temp + "°C · " + w.rain + "% 降水" : "天气";
   $("#provider").onclick = provider;
-  $("#start").onclick = () => {
-    started = !started;
-    if (!started) tracking.stop();
+
+  function view(target, scroll = true) {
+    if (screen === "trip" && target !== "trip") tracking.stop();
+    screen = target;
+    started = screen === "trip";
     document.body.classList.toggle("started", started);
-    $("#start").textContent = started ? "返回规划" : "开始出行　↗";
-    pick(Math.max(0, current), true);
-    $(".grid").scrollIntoView();
+    document.body.dataset.view = target;
+    document.querySelectorAll("[data-view]").forEach((btn) => {
+      if (btn !== document.body)
+        btn.setAttribute(
+          "aria-current",
+          btn.dataset.view === screen ? "page" : "false",
+        );
+    });
+    if (scroll) window.scrollTo(0, 0);
+    if (started && !send) draw(Math.max(0, current));
+    if (!started && send) draw(chosen || 0);
+  }
+  $("#start").onclick = () => {
+    if (!rows.length) {
+      view("plan");
+      station();
+    } else view("trip");
   };
-  draw(Math.max(0, current));
+  document
+    .querySelectorAll("button[data-view]")
+    .forEach((btn) => (btn.onclick = () => view(btn.dataset.view)));
+  view(screen, false);
+  if (!started) draw(Math.max(0, current));
   tick();
 }
 function leg(r, i) {
@@ -204,12 +241,12 @@ function draw(index) {
   const svg = $("#atlas svg");
 
   function dimensions() {
-    const ratio = svg.clientWidth / Math.max(1, svg.clientHeight);
+    const ratio = Math.max(1, svg.clientWidth) / Math.max(1, svg.clientHeight);
     return [Math.max(W, H * ratio) / zoom, Math.max(H, W / ratio) / zoom];
   }
   const clamp = (v, max) => (max < 0 ? max / 2 : Math.min(max, Math.max(0, v)));
   function apply() {
-    if (!svg) return;
+    if (!svg || !svg.clientWidth) return;
     const [w, h] = dimensions();
     left = clamp(left, W - w);
     top = clamp(top, H - h);
@@ -249,7 +286,7 @@ function draw(index) {
   }
   recenter = () => scale(zoom);
   pick(index, false);
-  if (svg) {
+  if (svg && svg.clientWidth) {
     const target = () =>
       Math.max(1, (H * svg.clientWidth) / (W * svg.clientHeight));
     scale(Math.min(target(), Math.max(1, lines / 2)));
@@ -258,6 +295,7 @@ function draw(index) {
 function pick(i, scroll) {
   const x = rows[i];
   if (!x) return;
+  $("#details").hidden = x === rows.find((r) => !r.state);
   chosen = i;
   document
     .querySelectorAll(".row")
@@ -411,7 +449,10 @@ $("main").onclick = (e) => {
   }
   if (d.go) {
     pick(+d.go, false);
-    if (innerWidth < 800) $(".canvas").scrollIntoView();
+    if (screen !== "trip") {
+      $('.dock [data-view="trip"]').click();
+      pick(+d.go, false);
+    }
   }
   if (id === "risks") {
     form.innerHTML =
@@ -576,7 +617,7 @@ function provider() {
     "高德地图 · 本地调试",
     "<p>保存即同意加载高德 SDK，并将当天 " +
       rows.length +
-      " 个地点名称发给高德检索。仅展示首个匹配地点，请核对地点。密钥仅供本次视图使用，修改行程后恢复示意图。</p>" +
+      " 个地点名称发给高德检索。仅展示首个匹配地点，请核对地点。密钥仅供本次视图使用，保存后断开道路底图。</p>" +
       field(
         "key",
         "Web 端 JS API Key",
@@ -637,5 +678,5 @@ render();
 setInterval(tick, 10000);
 
 matchMedia("(max-width:799px)").onchange = () => {
-  if (!send) draw(chosen || 0);
+  if (!send && started) draw(chosen || 0);
 };

@@ -37,6 +37,13 @@ export function validate(p) {
     throw Error("计划格式不正确");
   return {
     ...accounts(p),
+    checks: Array.isArray(p.checks)
+      ? [
+          ...new Set(
+            p.checks.filter((i) => Number.isInteger(i) && i >= 0 && i < 5),
+          ),
+        ]
+      : [],
     title: p.title,
     city: str(p.city) ? p.city : "",
     weather: Array.isArray(p.weather)
