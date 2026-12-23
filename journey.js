@@ -2,8 +2,8 @@ import { delay } from "./model.js";
 import { total, format } from "./ledger.js";
 export function landscape() {
   return `<svg class="landscape" viewBox="0 0 840 360" preserveAspectRatio="xMidYMid slice" aria-label="海湾日出插画" role="img">
-<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#99cada"/><stop offset="1" stop-color="#ffe6be"/></linearGradient><linearGradient id="sea" x2="0" y2="1"><stop stop-color="#a6d5ce"/><stop offset="1" stop-color="#428a9c"/></linearGradient></defs>
-<path fill="url(#sky)" d="M0 0H840V240H0Z"/><circle cx="533" cy="123" r="52" fill="#fff4cd"/>
+<defs><linearGradient id="coverSky" x2="0" y2="1"><stop stop-color="#99cada"/><stop offset="1" stop-color="#ffe6be"/></linearGradient><linearGradient id="sea" x2="0" y2="1"><stop stop-color="#a6d5ce"/><stop offset="1" stop-color="#428a9c"/></linearGradient></defs>
+<path fill="url(#coverSky)" d="M0 0H840V240H0Z"/><circle cx="533" cy="123" r="52" fill="#fff4cd"/>
 <path fill="#87adb4" d="M0 120Q150 37 285 168T550 176Q685 89 840 104V250H0"/>
 <path fill="#508995" d="M0 120Q120 85 215 162L326 222H0M840 97Q670 128 633 170L516 230H840"/>
 <path fill="url(#sea)" d="M0 211H840V360H0Z"/>

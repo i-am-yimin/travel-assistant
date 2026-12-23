@@ -18,11 +18,10 @@ export const example = {
   })),
 };
 export const repo = {
-  read: () => JSON.parse(localStorage.getItem("journeys1")),
-  write: (data) => localStorage.setItem("journeys1", JSON.stringify(data)),
+  read: () => JSON.parse(sessionStorage.getItem("guest-v4")),
+  write: (data) => sessionStorage.setItem("guest-v4", JSON.stringify(data)),
   async seed() {
-    const r = await fetch("/seed");
-    return r.ok ? validate(await r.json()) : example;
+    return example;
   },
 };
 export function validate(p) {

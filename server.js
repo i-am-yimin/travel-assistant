@@ -1,3 +1,4 @@
+import { api, host } from "./api.js";
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 const port = Number(process.env.PORT || 4173);
@@ -14,23 +15,24 @@ const types = new Map(
     "/journey.js": "text/javascript",
     "/app.js": "text/javascript",
     "/model.js": "text/javascript",
-    "/seed": "application/json",
+    "/account.js": "text/javascript",
   }),
 );
 http
   .createServer(async (req, res) => {
     const path = req.url;
-    if (!types.has(path) || req.headers.host !== "127.0.0.1:" + port) {
+    if (req.headers.host !== host) {
+      res.writeHead(403).end();
+      return;
+    }
+    if (path.startsWith("/api/")) return api(req, res);
+    if (!types.has(path) || req.method !== "GET") {
       res.writeHead(404).end();
       return;
     }
     try {
       const body = await readFile(
-        path === "/"
-          ? "index.html"
-          : path === "/seed"
-            ? "private/trip.json"
-            : path.slice(1),
+        path === "/" ? "index.html" : path.slice(1),
         "utf8",
       );
       res

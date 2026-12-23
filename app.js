@@ -1,3 +1,4 @@
+import { accountPanel, call, roles } from "./account.js";
 import { landscape, tools } from "./journey.js";
 let screen = "home";
 import { wallet } from "./ledger.js";
@@ -22,7 +23,31 @@ const nav = (x) =>
   '<a target="_blank" rel="noreferrer" href="https://uri.amap.com/search?keyword=' +
   encodeURIComponent(x.place) +
   '&callnative=1">';
+
+let session;
+try {
+  session = await call("state");
+} catch (err) {
+  if (err.code !== 401) {
+    $("main").innerHTML =
+      '<h2>暂时无法连接账户服务</h2><p>未加载任何私人计划。请检查本地服务后重试。</p><button id="retry">重试</button>';
+    $("#retry").onclick = () => location.reload();
+    throw err;
+  }
+}
+const channel = window.BroadcastChannel
+  ? new BroadcastChannel("journey-auth")
+  : {};
+channel.onmessage = () => location.reload();
+addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+function selectedTrip() {
+  return session?.trips[db.index];
+}
 async function load() {
+  if (session) return { index: 0, list: session.trips.map((t) => t.plan) };
+
   try {
     return repo.read() || { index: 0, list: [await repo.seed()] };
   } catch {
@@ -37,7 +62,7 @@ let db = await load(),
   days;
 function update(data, selected) {
   try {
-    repo.write(data);
+    if (!session) repo.write(data);
   } catch {
     alert("保存失败，请检查浏览器存储空间");
     return;
@@ -51,13 +76,63 @@ function update(data, selected) {
   day = selected;
   render();
 }
+
+async function persist(data, selected, add) {
+  const target = selectedTrip();
+  const plan = data.list[data.index];
+  document.body.inert = true;
+  try {
+    const stored = await call(add ? "create" : "save", {
+      plan,
+      account: session.account.id,
+      trip: target?.id,
+      version: target?.version,
+    });
+    session.trips[data.index] = {
+      ...stored,
+      plan,
+      role: add ? "owner" : target.role,
+    };
+    if (add) {
+      screen = plan.items.length ? "home" : "plan";
+      started = false;
+    }
+    update(data, selected);
+    $("#sync").textContent = roles[selectedTrip().role] + " · 已保存到本机账户";
+  } catch (err) {
+    if (err.code === 401 || err.code === 403 || err.code === 404) {
+      alert(err.message);
+      location.reload();
+      return;
+    }
+    dialog.close();
+    form.onsubmit = (e) => e.preventDefault();
+    form.innerHTML =
+      "<h3>未能确认保存</h3><p>" +
+      esc(err.message) +
+      ' 先导出这次修改，再刷新核对服务器版本。草稿含账本，请妥善保管。</p><button id="draft" class="active">导出草稿</button><button id="reload">刷新</button><button id="discard">放弃修改</button>';
+    $("#draft").onclick = () => exportPlan(plan);
+    $("#reload").onclick = () => location.reload();
+    $("#discard").onclick = () => dialog.close();
+    dialog.showModal();
+    if ($("#sync")) $("#sync").textContent = "未保存";
+  } finally {
+    document.body.inert = false;
+  }
+}
 function save(plan, message, add = false, selected = day) {
+  if (session && !add && selectedTrip()?.role === "viewer") {
+    alert("你拥有只读权限。");
+    return;
+  }
+
   const data = structuredClone(db);
   if (add) data.index = data.list.length;
   data.list[data.index] = {
     ...validate(plan),
     change: message + " · " + new Date().toLocaleString("zh-CN"),
   };
+  if (session) return persist(data, selected, add);
   update(data, selected);
 }
 function tick() {
@@ -79,7 +154,33 @@ function tick() {
           " 分钟";
 }
 function render() {
+  const currentTrip = selectedTrip();
+  accountPanel({
+    session,
+    selected: currentTrip,
+    dialog,
+    form,
+    esc,
+    importTrip: async (plan) => {
+      dialog.close();
+      await save(plan, "选择导入", true, null);
+    },
+  });
+  document.body.classList.toggle("viewer", currentTrip?.role === "viewer");
   p = db.list[db.index];
+  if (!p) {
+    rows = [];
+    document.body.dataset.view = "home";
+    $("main").innerHTML =
+      '<section class="welcome"><h1>第一趟旅行，去哪儿？</h1><p>先给旅行取个名字，再添加出发地和第一站。也可以从账户选择旧计划，或导入 JSON 副本。</p><button id="begin" class="active">创建第一趟旅行</button><button id="choose">选择本机计划</button><p id="sync" role="status"></p></section>';
+    $("#begin").onclick = () => plan(true);
+    $("#choose").onclick = () => {
+      $("#identity").click();
+      $("#localImport").click();
+    };
+    return;
+  }
+
   days = [...new Set(p.items.map((x) => x.date))];
   if (!days.includes(day))
     day = days.find((d) => d >= today()) || days.at(-1) || today();
@@ -100,10 +201,10 @@ function render() {
     .filter((s, i) => !rows[i].state && s && !s.startsWith("余量"));
   const previous = $("article")?.scrollTop || 0;
   $("main").innerHTML = `
-<section id="home">
+<div class="access"><small id="sync" role="status">${session ? roles[currentTrip.role] + " · 本机账户" : "访客体验 · 关闭标签页前请导出"}</small>${currentTrip?.role === "owner" ? '<button id="manageTrip">成员权限</button>' : ""}</div><section id="home">
 <div class="cover">${landscape()}<div class="intro"><small>${days[0] || "待定日期"}　·　${days.length} 天　·　${p.items.length} 站</small><h1>${esc(p.title)}</h1>
 <p>${x ? "从 " + esc(x.place) + " 开始，" + (home ? home.time + " " + (home.returnTrip ? "返程" : "固定安排") : "按你的节奏出发。") : rows.length ? "今天的行程已处理完成" : "先添加想去的地方，再安排时间。"}</p>
-<div class="tools"><button id="start" class="active">${rows.length ? "开始出行" : "添加第一站"}</button><button data-view="plan">查看计划</button></div></div></div>
+<div class="tools"><button id="start" class="active">${rows.length ? (x ? "开始出行" : "回顾行程") : "添加第一站"}</button><button data-view="plan">查看计划</button></div></div></div>
 <h2>旅行准备</h2><div class="menu"><button id="check">行前清单 <small>${p.checks?.length || 0}/5　›</small></button><button id="offline">保存离线行程 <small>TXT　↓</small></button><button id="review">旅行回顾　›</button></div>
 </section>
 <div class="planTitle"><h1>${esc(p.title)}</h1><div><button id="edit">编辑计划</button><button id="exporter">导出 JSON</button></div></div>
@@ -147,7 +248,21 @@ ${leg(r, i)}
 <div><small>天气 · ${day}</small><h3>${w ? esc(w.city) + "　" + esc(w.temp) + " °C" : "未接入实时数据"}</h3>
 ${w ? `降水概率 ${esc(w.rain)}% · 最大风速 ${esc(w.wind)} km/h<p>${+w.rain >= 40 ? "有降雨风险，带伞并优先室内项目。" : "出发前复查短时天气。"}${+w.wind >= 40 ? " 风较强，减少户外停留。" : ""}</p><small>${esc(w.source)} · 保存于 ${esc(w.updated)} · 缓存</small>` : "可手动填写或按城市查询预报。"}<br><a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather by Open-Meteo · GeoNames</a></div></section>`;
   $("article").scrollTop = previous;
-  $("#exporter").onclick = exportPlan;
+  if ($("#manageTrip"))
+    $("#manageTrip").onclick = () => {
+      $("#identity").click();
+      $("#manage").click();
+    };
+  if (currentTrip?.role === "viewer") {
+    $("#weather").disabled = true;
+    $("#sky")?.setAttribute("disabled", "");
+    if (!rows.length) $("#start").hidden = true;
+  }
+  if (!rows.length && currentTrip?.role !== "viewer") {
+    $("article").innerHTML =
+      "<p>还没有站点。点「加站」，填写日期、时间和含城市的地点。返程车次可设为固定。</p>";
+  }
+  $("#exporter").onclick = () => exportPlan();
   wallet({ p, day, rows, save, esc, field, modal, dialog, form });
   tools({ p, day, rows, modal, form, dialog, save, esc });
   $(".summary").prepend($(".strip"));
@@ -165,6 +280,7 @@ ${w ? `降水概率 ${esc(w.rain)}% · 最大风速 ${esc(w.wind)} km/h<p>${+w.r
   if (!$("#sky"))
     $("nav").insertAdjacentHTML("beforeend", '<button id="sky">天气</button>');
   $("#sky").onclick = weather;
+  $("#sky").disabled = currentTrip?.role === "viewer";
   $("#sky").textContent = w ? w.temp + "°C · " + w.rain + "% 降水" : "天气";
   $("#provider").onclick = provider;
 
@@ -186,6 +302,10 @@ ${w ? `降水概率 ${esc(w.rain)}% · 最大风速 ${esc(w.wind)} km/h<p>${+w.r
     if (!started && send) draw(chosen || 0);
   }
   $("#start").onclick = () => {
+    if (rows.length && !x) {
+      $("#review").click();
+      return;
+    }
     if (!rows.length) {
       view("plan");
       station();
@@ -516,6 +636,8 @@ $("input[type=file]").onchange = async (e) => {
   const f = e.target.files[0];
   e.target.value = "";
   if (!f) return;
+  if (session && !confirm("将 JSON 中的行程、账本和清单复制到当前账户？"))
+    return;
   try {
     if (f.size > 20000000) throw Error();
     save(
@@ -528,10 +650,10 @@ $("input[type=file]").onchange = async (e) => {
     alert("导入失败，请选择本站导出的有效 JSON（20 MB 以内）");
   }
 };
-function exportPlan() {
+function exportPlan(copy = p) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
-    new Blob([JSON.stringify(p, null, 2)], { type: "application/json" }),
+    new Blob([JSON.stringify(copy, null, 2)], { type: "application/json" }),
   );
   a.download = "journey.json";
   a.click();
@@ -660,10 +782,26 @@ $("#library").onclick = () => {
     db.list
       .map(
         (q, i) =>
-          `<button type="button" class="trip" data-trip="${i}">${esc(q.title)}<small>${esc(q.city || "自由行")} · ${q.items[0]?.date || "待安排"} · ${q.items.length} 站</small></button>`,
+          `<button type="button" class="trip" data-trip="${i}">${esc(q.title)}　${session ? (session.trips[i].role === "owner" ? "我的" : "共享 · " + roles[session.trips[i].role]) : ""}<small>${esc(q.city || "自由行")} · ${q.items[0]?.date || "待安排"} · ${q.items.length} 站</small></button>`,
       )
       .join("") +
-    '<p>仅本机保存。导出 JSON 可交给可信的人导入，文件包含完整行程和账本。暂不支持公开链接或云同步。</p><button type="button" id="close">关闭</button>';
+    '<p>导出文件包含完整行程和账本，请妥善保管。</p><button type="button" id="close">关闭</button>';
+  if (db.list.length) {
+    const filter = document.createElement("input");
+    filter.type = "search";
+    filter.placeholder = "搜索旅行或目的地";
+    filter.setAttribute("aria-label", filter.placeholder);
+    form.querySelector("h3").after(filter);
+    filter.oninput = () =>
+      form
+        .querySelectorAll(".trip")
+        .forEach(
+          (el) =>
+            (el.hidden = !el.textContent
+              .toLowerCase()
+              .includes(filter.value.trim().toLowerCase())),
+        );
+  } else form.querySelector("h3").after("暂无旅行，可创建或接受邀请。");
   form.querySelectorAll(".trip").forEach(
     (el, index) =>
       (el.onclick = () => {
@@ -675,6 +813,7 @@ $("#library").onclick = () => {
   dialog.showModal();
 };
 render();
+$("header").hidden = false;
 setInterval(tick, 10000);
 
 matchMedia("(max-width:799px)").onchange = () => {

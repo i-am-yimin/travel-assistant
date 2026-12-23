@@ -5,7 +5,7 @@
     content="width=device-width,initial-scale=1"
   /><link rel="icon" href="data:," /><title>行笺 · 旅行助手</title
   ><link rel="stylesheet" href="style.css" />
-  <header>
+  <header hidden>
     <strong
       ><svg width="34" height="34" viewBox="0 0 36 36">
         <rect width="36" height="36" rx="12" fill="#2665ff" />
@@ -20,12 +20,13 @@
       class="active"
     >
       ＋ 创建旅行</button
+    ><button id="identity">登录</button
     ><button id="theme" aria-label="明暗模式">◐</button>
   </header>
   <main>正在读取本机行程…</main>
   <footer>
-    仅本机保存 · 北京时间 · 导航会向高德发送所选地名 · 车票与活动待核实 ·
-    无实时交通或票务数据
+    访客仅保留在当前标签页，账户数据保存至本机服务 · 北京时间 ·
+    导航会向高德发送所选地名 · 车票与活动待核实 · 无实时交通或票务数据
   </footer>
   <dialog><form></form></dialog>
   <script type="module" src="app.js"></script>

@@ -216,13 +216,18 @@ ${expenses
       dialog.close();
       edit();
     };
-    form.querySelectorAll("[data-bill]").forEach(
-      (btn) =>
-        (btn.onclick = () => {
-          dialog.close();
-          edit(Number(btn.dataset.bill));
-        }),
-    );
+    if (document.body.classList.contains("viewer"))
+      form
+        .querySelectorAll("[data-bill]")
+        .forEach((btn) => (btn.disabled = true));
+    else
+      form.querySelectorAll("[data-bill]").forEach(
+        (btn) =>
+          (btn.onclick = () => {
+            dialog.close();
+            edit(Number(btn.dataset.bill));
+          }),
+      );
     dialog.showModal();
     dialog.scrollTop = 0;
   }
