@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>行笺 · 旅行手记</title
+  ><link rel="stylesheet" href="style.css" />
+  <header>
+    <strong>◈ 行笺</strong
+    ><select id="plans" aria-label="切换计划"></select
+    ><button id="create">＋ 新旅行</button
+    ><button id="theme" aria-label="明暗模式">◐</button>
+  </header>
+  <main></main>
+  <footer>
+    <button id="importer">导入 JSON</button
+    ><input type="file" accept=".json" hidden /><button id="exporter">
+      导出 JSON</button
+    ><button id="locate">◎ 获取我的位置</button>
+    <p id="geo">
+      定位默认关闭，仅本页显示。高德将收到你点击的地点名称，请核对同名地点后导航。
+    </p>
+    个人计划 · 时间按北京时间显示 · 车票与活动均待核实，无实时路况或票务数据
+  </footer>
+  <dialog><form></form></dialog>
+  <script type="module" src="app.js"></script>
+</html>

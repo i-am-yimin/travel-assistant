@@ -1,0 +1,10 @@
+private/
+node_modules/
+.env*
+*.png
+*.log
+dist/
+*.local.*
+*.json
+!package.json
+!package-lock.json

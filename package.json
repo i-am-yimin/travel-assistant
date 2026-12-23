@@ -1,0 +1,13 @@
+{
+  "name": "travel-assistant",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1",
+    "prettier": "3.5.3"
+  }
+}
