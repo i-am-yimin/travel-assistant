@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node server.js",
     "test": "node test.js",
-    "test:accounts": "node test-accounts.js"
+    "test:accounts": "node test-accounts.js",
+    "test:security": "node test-security.js"
   },
   "devDependencies": {
     "playwright-core": "1.56.1",

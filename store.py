@@ -12,16 +12,24 @@ import time
 
 root = Path(__file__).resolve().parent
 folder = root / "private" / ("tests" if sys.argv[1] == "test" else ("production" if os.environ.get("NODE_ENV")=="production" else "accounts"))
-if sys.argv[1]=='test':
+is_test=sys.argv[1]=='test' and os.environ.get('NODE_ENV')=='test'
+if is_test:
     folder=folder / str(uuid.UUID(os.environ['TRAVEL_TEST']))
 folder.mkdir(exist_ok=True, parents=True)
 db = sqlite3.connect(folder / "travel.sqlite3", timeout=5)
 db.row_factory = sqlite3.Row
 db.execute("PRAGMA foreign_keys=ON")
-if db.execute("PRAGMA user_version").fetchone()[0] == 0:
-    db.executescript((root / "schema.sql").read_text(encoding="utf-8-sig"))
-if db.execute("PRAGMA user_version").fetchone()[0] != 1:
-    raise RuntimeError("unknown migration")
+with db:
+    db.execute("BEGIN IMMEDIATE")
+    version=db.execute("PRAGMA user_version").fetchone()[0]
+    if version not in (0,1,2):
+        raise RuntimeError("unknown migration")
+    # Migration files here contain simple statements only. The outer lock
+    # keeps concurrent first requests from applying a migration twice.
+    for filename in (["schema.sql"] if not version else []) + (["migration-002.sql"] if version<2 else []):
+        for statement in (root/filename).read_text(encoding="utf-8-sig").split(";"):
+            if statement.strip() not in ("","BEGIN IMMEDIATE","COMMIT"):
+                db.execute(statement)
 q = json.load(sys.stdin)
 action, data, sid = q["action"], q["data"], q["session"]
 now = int(time.time())
@@ -46,6 +54,81 @@ def throttle(name, maximum, seconds):
     return one("SELECT attempts FROM limits WHERE bucket=?",key)[0] > maximum
 
 
+def password_hash(text, salt):
+    return hashlib.scrypt(text.encode(),salt=salt,n=131072,r=8,p=1,
+                          maxmem=256*1024*1024,dklen=64)
+
+
+def set_password(user):
+    salt=secrets.token_bytes(24)
+    run("UPDATE users SET salt=?,digest=? WHERE id=?",salt,
+        password_hash(data["newPassword"],salt),user)
+    run("DELETE FROM sessions WHERE user=?",user)
+    run("DELETE FROM mail_codes WHERE user=?",user)
+
+
+def issue(row,purpose):
+    # Test transport is never selected by an HTTP request.
+    if not is_test:
+        return 503, {}
+    if not row or (purpose=="verify" and row["verified"]):
+        return 202, {}
+    code=secrets.token_urlsafe(32)
+    run("DELETE FROM mail_codes WHERE user=? AND purpose=?",row["id"],purpose)
+    run("INSERT INTO mail_codes VALUES(?,?,?,?)",hashlib.sha256(code.encode()).digest(),
+        row["id"],purpose,now+600)
+    # This private file represents a message delivered to a test mailbox.
+    mailbox=folder/(row["id"]+"-"+purpose+".txt")
+    mailbox.write_text(code,encoding="ascii")
+    return 202, {}
+
+
+def consume(purpose,me=None):
+    digest=hashlib.sha256(data["code"].encode()).digest()
+    row=one("SELECT user FROM mail_codes WHERE purpose=? AND digest=? AND expires>?",
+            purpose,digest,now)
+    if not row or (me is not None and me!=row["user"]):
+        return 400, {}
+    run("DELETE FROM mail_codes WHERE digest=?",digest)
+    if purpose=="reset":
+        set_password(row["user"])
+    else:
+        run("UPDATE users SET verified=1 WHERE id=?",me)
+    return 200, {}
+
+
+def preferences(me):
+    if action=="profile":
+        run("UPDATE users SET nickname=? WHERE id=?",data["nickname"],me)
+        return 200, {}
+    if action=="others":
+        run("DELETE FROM sessions WHERE user=? AND digest<>?",me,sid)
+        return 200, {}
+    if action in ("sendVerification","verify"):
+        if not is_test:
+            return 503, {}
+        if throttle(action+me,4 if action=="sendVerification" else 10,900):
+            return 429, {}
+        if action=="verify":
+            return consume("verify",me)
+        return issue(one("SELECT id,verified FROM users WHERE id=?",me),"verify")
+    if throttle("reauth:"+me,8,900):
+        return 429, {}
+    row=one("SELECT salt,digest FROM users WHERE id=?",me)
+    if not hmac.compare_digest(row["digest"],password_hash(data["password"],row["salt"])):
+        return 403, {}
+    if action=="password":
+        if data["newPassword"]==data["password"]:
+            return 400, {}
+        set_password(me)
+        return 200, {}
+    if action=="closeAccount" and data.get("confirm")=="注销账户":
+        run("DELETE FROM trips WHERE owner=?",me)
+        run("DELETE FROM users WHERE id=?",me)
+        return 200, {}
+    return 400, {}
+
+
 def auth():
     email = data["email"]
     if throttle("auth-ip"+q["ip"], 30, 900) or throttle("auth:"+email, 8, 900):
@@ -53,13 +136,14 @@ def auth():
     db.commit()
     row = one("SELECT * FROM users WHERE email=?", email)
     salt = row["salt"] if row else secrets.token_bytes(24)
-    digest = hashlib.scrypt(data["password"].encode(),salt=salt,n=131072,r=8,p=1,
-                            maxmem=256*1024*1024,dklen=64)
+    digest=password_hash(data["password"],salt)
     db.execute("BEGIN IMMEDIATE")
     if action == "register":
-        run("INSERT OR IGNORE INTO users VALUES (?,?,?,?,?)",uid(),email,salt,digest,now)
+        run("INSERT OR IGNORE INTO users(id,email,salt,digest,created) VALUES (?,?,?,?,?)",uid(),email,salt,digest,now)
         return 202, {}
     if not hmac.compare_digest(digest, row["digest"] if row else bytes(64)) or not row:
+        return 401, {}
+    if not one("SELECT id FROM users WHERE id=? AND digest=?",row["id"],digest):
         return 401, {}
     run("DELETE FROM sessions WHERE digest=?",sid)
     run("INSERT INTO sessions VALUES (?,?,?)",q["fresh"],row["id"],now+43200)
@@ -97,11 +181,23 @@ def write_trip(trip, user, new):
 
 def handle():
     db.execute("BEGIN IMMEDIATE")
-    for table in ("limits","sessions","invitations"):
+    for table in ("limits","sessions","invitations","mail_codes"):
         run("DELETE FROM "+table+" WHERE expires<=?",now)
+    if action=="health":
+        return 200, {"ok":True}
+    if action in ("recover","reset"):
+        if not is_test:
+            return 503, {}
+        if throttle("recovery-ip:"+q["ip"],20,900):
+            return 429, {}
+        if action=="recover":
+            if throttle("recover:"+data["email"],4,900):
+                return 429, {}
+            return issue(one("SELECT id,verified FROM users WHERE email=?",data["email"]),"reset")
+        return consume("reset")
     if action in ("register","login"):
         return auth()
-    who=one("""SELECT u.id,u.email FROM users u JOIN sessions s ON s.user=u.id
+    who=one("""SELECT u.id,u.email,u.nickname,u.verified,u.created FROM users u JOIN sessions s ON s.user=u.id
                WHERE s.digest=? AND s.expires>?""",sid,now)
     if not who:
         return 401, {}
@@ -109,15 +205,19 @@ def handle():
     if action=="logout":
         run("DELETE FROM sessions WHERE digest=?",sid)
         return 200, {}
-    if action=="state":
+    if action=="export" and data.get("account")!=me:
+        return 403, {}
+    if action in ("state","export"):
         trips=run("""SELECT t.*,CASE WHEN owner=? THEN 'owner' ELSE m.role END AS access
                    FROM trips t LEFT JOIN members m ON m.trip=t.id AND m.user=?
                    WHERE owner=? OR m.user=? ORDER BY modified DESC,t.rowid DESC""",me,me,me,me)
         invites=run("SELECT id,role,expires FROM invitations WHERE recipient=?",me)
-        return 200,dict(account=dict(who),trips=[read_trip(t) for t in trips],
+        return 200,dict(account=dict(who),devices=one("SELECT count(*) FROM sessions WHERE user=?",me)[0],trips=[read_trip(t) for t in trips],
                         invites=[dict(x) for x in invites])
     if data.get("account")!=me:
         return 403, {}
+    if action in ("password","others","sendVerification","verify","profile","closeAccount"):
+        return preferences(me)
     if action=="create":
         return write_trip(uid(),me,True)
     if action in ("accept","decline"):

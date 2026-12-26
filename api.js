@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomBytes, createHash } from "node:crypto";
 import { validate } from "./model.js";
-const production = process.env.NODE_ENV === "production";
+export const production = process.env.NODE_ENV === "production";
 const test = process.env.NODE_ENV === "test";
 const origin = production
   ? process.env.PUBLIC_ORIGIN
@@ -18,7 +18,7 @@ const cookie = production ? "__Host-journey" : "journey_dev";
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 let running = 0;
 const actions = new Set(
-  "state register login logout create save read delete members invite revoke accept decline role remove".split(
+  "state profile export others closeAccount password verify sendVerification recover reset register login logout create save read delete members invite revoke accept decline role remove".split(
     " ",
   ),
 );
@@ -56,12 +56,12 @@ export async function api(req, res) {
     return end(403);
   const action = req.url.slice(5);
   if (!actions.has(action)) return end(404);
+  if (production && action === "register") return end(403);
   if (
-    production &&
-    action === "register" &&
-    process.env.ALLOW_UNVERIFIED_REGISTRATION !== "yes"
+    !test &&
+    ["recover", "reset", "verify", "sendVerification"].includes(action)
   )
-    return end(403);
+    return end(503);
   if (running >= 4) return end(429);
   running++;
   try {
@@ -77,14 +77,37 @@ export async function api(req, res) {
       data = JSON.parse(Buffer.concat(buf).toString());
       if (!data || Array.isArray(data) || typeof data !== "object")
         return end(400);
-      if (["register", "login"].includes(action)) {
-        if (
-          typeof data.email !== "string" ||
-          data.email.length > 254 ||
-          typeof data.password !== "string" ||
+      if (
+        ["register", "login", "password", "closeAccount"].includes(action) &&
+        (typeof data.password !== "string" ||
           data.password.length < 12 ||
-          data.password.length > 256
+          data.password.length > 256)
+      )
+        return end(400);
+      if (
+        ["password", "reset"].includes(action) &&
+        (typeof data.newPassword !== "string" ||
+          data.newPassword.length < 12 ||
+          data.newPassword.length > 256)
+      )
+        return end(400);
+      if (
+        ["verify", "reset"].includes(action) &&
+        (typeof data.code !== "string" ||
+          !/^[a-zA-Z0-9_-]{43}$/.test(data.code))
+      )
+        return end(400);
+      if (action === "profile") {
+        if (
+          typeof data.nickname !== "string" ||
+          data.nickname.length > 40 ||
+          /[\x00-\x1f]/.test(data.nickname)
         )
+          return end(400);
+        data.nickname = data.nickname.trim();
+      }
+      if (["register", "login", "recover"].includes(action)) {
+        if (typeof data.email !== "string" || data.email.length > 254)
           return end(400);
         data.email = data.email.trim().toLowerCase();
         if (!/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(data.email))
@@ -113,7 +136,11 @@ export async function api(req, res) {
       session: hash(token),
       fresh: hash(fresh),
     });
-    if ((action === "login" && code === 200) || action === "logout") {
+    if (
+      (["login", "password", "closeAccount"].includes(action) &&
+        code === 200) ||
+      action === "logout"
+    ) {
       const login = action === "login";
       res.setHeader(
         "Set-Cookie",
@@ -132,3 +159,18 @@ export async function api(req, res) {
     running--;
   }
 }
+
+export async function checkHealth() {
+  if (running >= 4) return false;
+  running++;
+  try {
+    return (
+      (await query({ action: "health", session: "", data: {} }))[0] === 200
+    );
+  } catch {
+    return false;
+  } finally {
+    running--;
+  }
+}
+export const config = { mail: test, registration: !production };

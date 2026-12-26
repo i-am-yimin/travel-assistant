@@ -1,0 +1,35 @@
+name: Journey checks
+"on":
+  workflow_dispatch:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: npm ci --ignore-scripts
+      - shell: pwsh
+        run: |
+          $service = Start-Process node -ArgumentList server.js -PassThru -WindowStyle Hidden
+          try {
+            Start-Sleep -Seconds 2
+            npm test
+            if ($LASTEXITCODE -ne 0) { throw "guest regression" }
+            npm run test:accounts
+            if ($LASTEXITCODE -ne 0) { throw "account regression" }
+            npm run test:security
+            if ($LASTEXITCODE -ne 0) { throw "security regression" }
+          } finally {
+            if (!$service.HasExited) { Stop-Process -Id $service.Id }
+          }

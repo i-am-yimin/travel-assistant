@@ -1,0 +1,19 @@
+services:
+  journey:
+    build: .
+    environment:
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:?set an HTTPS origin without a trailing slash}"
+    ports:
+      - "127.0.0.1:4180:4173"
+    volumes:
+      - journey-data:/srv/journey/private/production
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get({host:'127.0.0.1',port:4173,path:'/healthz',headers:{Host:new URL(process.env.PUBLIC_ORIGIN).host}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+volumes:
+  journey-data: {}

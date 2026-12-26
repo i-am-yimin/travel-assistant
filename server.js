@@ -1,4 +1,4 @@
-import { api, host } from "./api.js";
+import { api, host, production, checkHealth, config } from "./api.js";
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 const port = Number(process.env.PORT || 4173);
@@ -20,9 +20,41 @@ const types = new Map(
 );
 http
   .createServer(async (req, res) => {
+    const start = Date.now();
     const path = req.url;
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader(
+      "Permissions-Policy",
+      "geolocation=(self),camera=(),microphone=()",
+    );
+    res.setHeader("Cache-Control", "no-store");
+    if (path !== "/map.html") res.setHeader("X-Frame-Options", "DENY");
+    if (production)
+      res.setHeader("Strict-Transport-Security", "max-age=31536000");
+    if (production)
+      res.on("finish", () =>
+        console.log(
+          JSON.stringify({
+            event: path.startsWith("/api/") ? "api" : "web",
+            status: res.statusCode,
+            ms: Date.now() - start,
+          }),
+        ),
+      );
+
     if (req.headers.host !== host) {
       res.writeHead(403).end();
+      return;
+    }
+    if (
+      req.method === "GET" &&
+      (path === "/healthz" || path === "/capabilities")
+    ) {
+      const ok = path !== "/healthz" || (await checkHealth());
+      res
+        .writeHead(ok ? 200 : 503, { "Content-Type": "application/json" })
+        .end(JSON.stringify(path === "/healthz" ? { ok } : config));
       return;
     }
     if (path.startsWith("/api/")) return api(req, res);
@@ -52,4 +84,10 @@ http
       res.writeHead(404).end();
     }
   })
-  .listen(port, "127.0.0.1", () => console.log("http://127.0.0.1:" + port));
+  .listen(
+    port,
+    production && process.env.CONTAINER_NETWORK === "internal"
+      ? "0.0.0.0"
+      : "127.0.0.1",
+    () => console.log("http://127.0.0.1:" + port),
+  );

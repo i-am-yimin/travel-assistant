@@ -1,3 +1,6 @@
+const capabilities = await fetch("/capabilities")
+  .then((r) => r.json())
+  .catch(() => ({ mail: false, registration: false }));
 const $ = (s) => document.querySelector(s);
 export const roles = { owner: "所有者", editor: "编辑者", viewer: "查看者" };
 export async function call(action, data = {}) {
@@ -15,12 +18,14 @@ export async function call(action, data = {}) {
   if (!res.ok) {
     const error = Error(
       {
-        400: "请检查输入格式。",
+        400: "请检查输入。代码可能已过期，或新密码与原密码相同。",
         401:
           action === "login"
             ? "邮箱或密码不正确。"
             : "会话已失效，请重新登录。",
-        403: "当前账户无权操作，请刷新核对权限。",
+        403: ["password", "closeAccount"].includes(action)
+          ? "请核对当前密码及登录状态。"
+          : "当前账户无权操作，请刷新核对权限。",
         404: "内容已失效或无访问权限。",
         409: "已有其他设备保存变更，请刷新后重试。",
         413: "数据过大，单次最多 2 MB。",
@@ -47,6 +52,12 @@ export function accountPanel({
     t +
     '</h3><button id="dismiss" type="button">关闭</button></div>';
   function panel(t, body, apply) {
+    dialog.onclose = () => {
+      if (!dialog.open)
+        form
+          .querySelectorAll("input[type=password]")
+          .forEach((el) => (el.value = ""));
+    };
     form.innerHTML = title(t) + body + '<p id="feedback" role="status"></p>';
     $("#dismiss").onclick = () => dialog.close();
     form.onsubmit = (e) => {
@@ -71,6 +82,121 @@ export function accountPanel({
       form.inert = false;
     }
   }
+  const passwordField = (name, label) =>
+    "<label>" +
+    label +
+    '<input type="password" name="' +
+    name +
+    '" autocomplete="' +
+    (name === "password" ? "current-password" : "new-password") +
+    '" minlength="12" maxlength="256" required></label>';
+  const codeField =
+    '<label>邮件中的一次性代码<input name="code" type="password" autocomplete="one-time-code" required minlength="43" maxlength="43"></label>';
+  function signedOut() {
+    if (window.BroadcastChannel)
+      new BroadcastChannel("journey-auth").postMessage("change");
+    location.reload();
+  }
+  function recovery() {
+    panel(
+      "找回密码",
+      '<p>仅测试投递 · 不会发送真实邮件。</p><label>账户邮箱<input type="email" name="email" required></label><button class="active">请求重置</button>',
+      async (values) => {
+        await call("recover", values);
+        panel(
+          "重置密码",
+          "<p>如该邮箱可用，请在 10 分钟内输入收到的代码。重置后所有设备需重新登录。</p>" +
+            codeField +
+            passwordField("newPassword", "新密码 · 至少 12 个字符") +
+            '<button class="active">重置密码</button>',
+          async (values) => {
+            await call("reset", values);
+            login(false, "密码已重置，请重新登录。");
+          },
+        );
+      },
+    );
+  }
+  function settings() {
+    panel(
+      "安全与隐私",
+      `<p>${esc(user.email)} · ${user.verified ? "邮箱已验证" : "邮箱未验证"}</p>
+      <label>昵称<input name="nickname" maxlength="40" value="${esc(user.nickname || "")}"></label>
+      <button class="active" id="saveProfile">保存资料</button>
+      <h4>登录和设备</h4><p>当前有效会话 ${session.devices} 个，含本设备。</p>
+      <button type="button" id="changePassword">修改密码</button>
+      <button type="button" id="endOthers">退出其他设备</button>
+      ${!user.verified && capabilities.mail ? '<button type="button" id="sendVerify">验证邮箱</button>' : ""}
+      ${!capabilities.mail ? "<p>未配置邮件服务，邮箱验证和密码找回不可用。</p>" : ""}
+      <h4>我的数据</h4><p>导出包含你的资料、拥有和获授权的旅行、清单及账本。请在安全位置保管。</p>
+      <button type="button" id="archive">导出账户数据</button>
+      <button type="button" id="closeAccount">注销账户</button>`,
+      async (values) => {
+        await call("profile", { account: user.id, ...values });
+        user.nickname = values.nickname.trim();
+        profile();
+      },
+    );
+    $("#changePassword").onclick = () =>
+      panel(
+        "修改密码",
+        passwordField("password", "当前密码") +
+          passwordField("newPassword", "新密码 · 至少 12 个字符") +
+          '<p>保存后，包括此页面在内的所有会话都会退出。</p><button class="active">保存并退出</button>',
+        async (values) => {
+          await call("password", { account: user.id, ...values });
+          signedOut();
+        },
+      );
+    $("#endOthers").onclick = () =>
+      guard(async () => {
+        await call("others", { account: user.id });
+        session.devices = 1;
+        settings();
+        $("#feedback").textContent = "其他会话已撤销。";
+      });
+    if ($("#sendVerify"))
+      $("#sendVerify").onclick = () =>
+        guard(async () => {
+          await call("sendVerification", { account: user.id });
+          panel(
+            "验证邮箱",
+            "<p>测试投递，10 分钟内有效。</p>" +
+              codeField +
+              '<button class="active">确认验证</button>',
+            async (values) => {
+              await call("verify", { account: user.id, ...values });
+              user.verified = 1;
+              profile();
+            },
+          );
+        });
+    $("#archive").onclick = () =>
+      guard(async () => {
+        const { account, trips } = await call("export", { account: user.id });
+        const anchor = document.createElement("a");
+        anchor.href = URL.createObjectURL(
+          new Blob([JSON.stringify({ account, trips }, null, 2)], {
+            type: "application/json",
+          }),
+        );
+        anchor.download = "journey-account.json";
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(anchor.href), 6000);
+      });
+    $("#closeAccount").onclick = () =>
+      panel(
+        "注销账户",
+        "<p>永久删除账户及你拥有的全部旅行、账本和清单，包括已共享给他人的旅行。只退出他人的旅行，不删除其中的记录。已导出的副本和历史备份无法同步撤回。</p>" +
+          passwordField("password", "重新输入当前密码") +
+          '<label>输入「注销账户」确认<input name="confirm" required autocomplete="off" pattern="注销账户"></label><button id="confirmClose">永久注销</button>',
+        async (values) => {
+          await call("closeAccount", { account: user.id, ...values });
+          signedOut();
+        },
+      );
+  }
+
   function login(register = false, info = "") {
     panel(
       register ? "注册行笺" : "登录行笺",
@@ -78,9 +204,9 @@ export function accountPanel({
 <p>${info || "使用本机账户保存旅行并管理成员。访客计划不会自动写入账户。"}</p>
 <label>邮箱<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
 <label>密码<input name="password" type="password" autocomplete="${register ? "new" : "current"}-password" minlength="12" maxlength="256" placeholder="至少 12 个字符" required></label>
-<p>本地开发版 · 邮箱未验证，暂不支持密码找回。请勿使用其他服务的密码。</p>
+<p>${capabilities.mail ? "仅隔离测试投递。" : "邮件未配置，无法找回密码。"}请勿复用密码。</p>
 <div class="tools"><button class="active">${register ? "注册" : "登录"}</button><button type="button" id="swap">${register ? "已有账号，登录" : "创建账户"}</button></div>
-<button type="button" id="guest">继续访客体验</button>`,
+${capabilities.mail && !register ? '<button id="recover" type="button">忘记密码</button>' : ""}<button type="button" id="guest">继续访客体验</button>`,
       async (data) => {
         await call(register ? "register" : "login", data);
         if (register) login(false, "注册请求已处理，请用邮箱和密码登录。");
@@ -91,6 +217,8 @@ export function accountPanel({
         }
       },
     );
+    if ($("#recover")) $("#recover").onclick = recovery;
+    $("#swap").hidden = !capabilities.registration;
     $("#swap").onclick = () => login(!register);
     $("#guest").onclick = () => dialog.close();
     dialog.addEventListener(
@@ -141,13 +269,14 @@ export function accountPanel({
     if (!user) return login();
     panel(
       "我的账户",
-      `<b>${esc(user.email)}</b> · 邮箱未验证<p>你的账户编号仅用于接收邀请，请私下交给信任的旅行同伴。</p>
+      `<b>${esc(user.nickname || user.email)}</b> · ${user.verified ? "邮箱已验证" : "邮箱未验证"}<br><button type="button" id="settings">安全与隐私</button><p>你的账户编号仅用于接收邀请，请私下交给信任的旅行同伴。</p>
 <input aria-label="账户编号" id="myCode" readonly value="${user.id}">
 <h4>待接受的旅行邀请</h4>${session.invites.map((i) => `<div class="member">${roles[i.role]} · 截止 ${time(i.expires)}<p>邀请编号 ${i.id.slice(-6)} · 请先向邀请人核对</p><button data-accept="${i.id}">接受</button><button data-decline="${i.id}">拒绝</button></div>`).join("") || "<p>暂无邀请，可刷新查看。</p>"}
 <div class="tools"><button id="refreshAccount">刷新</button><button id="localImport">选择本机计划</button><button id="logout">退出登录</button></div>
 <p>账户数据保存在本机服务数据库。行程页可导出 JSON，含账本和清单。定位不会写入账户。共享成员可保留已导出的副本。</p>
 ${selected?.role === "owner" ? '<button id="manage">管理当前旅行成员</button><button id="erase">删除当前旅行</button>' : ""}`,
     );
+    $("#settings").onclick = settings;
     $("#myCode").onclick = (e) => e.target.select();
     $("#refreshAccount").onclick = () => location.reload();
     $("#logout").onclick = () =>

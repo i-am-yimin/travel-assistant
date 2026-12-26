@@ -1093,3 +1093,12 @@ html {
     font-size: 12px;
   }
 }
+
+#confirmClose,
+#closeAccount {
+  color: #b32034;
+}
+.night #confirmClose,
+.night #closeAccount {
+  color: #ff9c9c;
+}

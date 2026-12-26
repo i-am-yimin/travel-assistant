@@ -1,4 +1,4 @@
-# 行笺 v0.4 安全边界
+# 行笺 v0.5 安全边界
 
 ## 本机服务
 
@@ -8,10 +8,10 @@
 
 ## 认证及请求
 
-- 开发注册以邮箱作登录名，统一返回 202。未验证邮箱归属，无验证码、找回、邮件推送或默认用户。相同邮箱不会覆盖密码。登录失败统一响应，未知邮箱也执行口令派生。密码 12–256 个字符，Python 标准库 scrypt，N=131072、r=8、p=1，24 字节随机盐、64 字节输出，常量时间比较。密码只经过请求体和受控子进程 stdin，禁止记录请求、Cookie、子进程输入及输出。
+- 开发注册以邮箱作登录名，统一返回 202。未验证邮箱归属，真实邮件未接入，无默认用户。相同邮箱不会覆盖密码。登录失败统一响应，未知邮箱也执行口令派生。密码 12–256 个字符，Python 标准库 scrypt，N=131072、r=8、p=1，24 字节随机盐、64 字节输出，常量时间比较。密码只经过请求体和受控子进程 stdin，禁止记录请求、Cookie、子进程输入及输出。
 - 登录更新随机 32 字节会话，SQLite 仅留其 SHA-256 摘要。最长 12 小时，退出撤销本会话。Cookie 使用 HttpOnly、SameSite=Strict、Path=/，生产使用 Secure 和 __Host- 前缀。前端不读取 token。页面恢复和登录登出跨标签通知用于避免缓存错位，不能替代服务端每次查会话。
 - API 只接受同源 POST、严格 Origin、Host、application/json 和 X-Journey 请求头，不启用跨域授权。请求体限 2 MiB。账号与来源 IP 登录注册合并计数，15 分钟 8 次/账号、30 次/IP；邀请每小时 20 次/所有者。每进程并发最多 4 个数据库操作。当前反代会共用源 IP 限额，不信任客户端转发头。
-- NODE_ENV=production 必须提供精确 HTTPS PUBLIC_ORIGIN，默认关闭未验证注册。ALLOW_UNVERIFIED_REGISTRATION=yes 仅供隔离验收。现有 Node 服务仍只监听本机 HTTP，须由安全的同机 TLS 反向代理终止 HTTPS 并传递正确 Host，不能直接对外暴露。
+- NODE_ENV=production 必须提供精确 HTTPS PUBLIC_ORIGIN，默认关闭未验证注册。生产注册强制关闭。现有 Node 服务仍只监听本机 HTTP，须由安全的同机 TLS 反向代理终止 HTTPS 并传递正确 Host，不能直接对外暴露。
 
 ## 授权矩阵
 
@@ -31,3 +31,11 @@
 升级并锁定受支持的运行时。启用邮箱验证和一次性重置、密码变更与撤销全部设备、身份重新验证、分布式防滥用与容量控制。落实安全头、权限审计、日志脱敏、数据删除与留存、加密备份恢复演练、漏洞复核、隐私告知和用户同意。消费者 OIDC 可选，使用授权码和 PKCE，校验 issuer、audience、state、nonce，以 issuer + sub 绑定，经再次认证确认。不得因邮箱相同直接合并。无消费端 CAS 依赖。
 
 参考 [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)、[CSRF Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html) 和 [Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)。
+
+## v0.5 账户生命周期
+
+昵称最多 40 字符，仅以转义文本显示。账户导出为资料与可访问旅行的快照，不含盐、口令哈希、会话和邮件代码。注销必须重新认证并输入「注销账户」，事务删除自有旅行（含已共享内容），退出其他旅行；其他所有者保留旅行及其中的文本和账单。不会删除他人导出、历史备份或匿名存储。
+
+修改密码和重置撤销全部会话及未用代码。退出其他设备只保留当前会话。登录写入前复核口令摘要，避免与并发重置交错。当前屏幕已显示的副本仍需刷新才会消失。
+
+验证与找回后端只在 NODE_ENV=test 且隔离数据库 UUID 有效时使用本机测试信箱。验证码为 32 随机字节，仅存 SHA-256，按用途、账户、10 分钟有效期绑定，发新码覆盖旧码，事务内一次消费。测试信箱文件模拟收件人持有的消息，不提供读取 API。不发真实邮件。登录、重认证、邮件请求分别限流，找回统一响应。非测试环境服务端禁用邮件路由并隐藏入口。未来接入真实传输仍需异步队列、发件认证、时间侧信道验证和安全审计。参考 [OWASP 密码恢复](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html)。
