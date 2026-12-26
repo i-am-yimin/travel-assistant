@@ -1,0 +1,123 @@
+import { chromium } from "playwright-core";
+import { strict as assert } from "node:assert";
+import { validate, delay, timing, upcoming } from "./model.js";
+const items = [
+  ["10:00", "早市", "步行", "15"],
+  ["14:00", "湖边茶座", "可缩短休息", "30"],
+  ["14:30", "城市展览馆", "步行", "30"],
+  ["15:00", "中央车站", "候车", "20", "到站"],
+  ["15:20", "返程列车", "铁路", "35", "发车"],
+  ["16:00", "旅店", "步行", "", "到最终目的地"],
+].map(([time, place, mode, duration, deadline], i) => ({
+  date: "2028-05-20",
+  time,
+  place,
+  note: "",
+  mode,
+  duration,
+  deadline,
+  fixed: !!deadline,
+  must: i === 2,
+  returnTrip: i === 4,
+  state: "",
+}));
+const sample = validate({ title: "湖畔行", memo: "", budget: "", items });
+const before = structuredClone(sample);
+const resumed = structuredClone(sample.items);
+resumed[1].resume = true;
+assert.equal(timing(resumed).value, "14:00");
+assert.equal(timing(resumed.slice(4)).value, "15:20");
+const preview = delay(resumed, 20);
+assert.equal(preview[0].state, "");
+assert.equal(preview[0].time, "10:00");
+assert.equal(preview[1].duration, "10");
+assert.deepEqual(preview.slice(2), resumed.slice(2));
+assert.equal(timing(preview).value, "14:20");
+assert.throws(() => delay(resumed, 28), /冲突/);
+assert.throws(
+  () =>
+    delay(
+      resumed.map((x, i) => ({ ...x, must: i === 1 })),
+      10,
+    ),
+  /冲突/,
+);
+assert.throws(
+  () =>
+    delay(
+      resumed.map((x, i) => (i === 4 ? { ...x, duration: "60" } : x)),
+      10,
+    ),
+  /到最终目的地/,
+);
+assert.deepEqual(sample, before);
+const browser = await chromium.launch({ channel: "msedge" });
+try {
+  const page = await browser.newPage({
+    viewport: { width: 375, height: 812 },
+    permissions: [],
+  });
+  page.setDefaultTimeout(6000);
+  const click = (q) => page.click(q);
+  const saved = () =>
+    page.evaluate(() =>
+      JSON.parse(sessionStorage.getItem("guest-v4")).list.at(-1),
+    );
+  await page.goto("http://127.0.0.1:4173/");
+  await page.waitForSelector("#start");
+  await page.setInputFiles("[type=file]", {
+    name: "sample.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(sample)),
+  });
+  await page.getByRole("heading", { name: sample.title }).first().waitFor();
+  await click("#start");
+  await click("#locate");
+  await page.getByText(/定位不可用/).waitFor();
+  await page.context().setOffline(true);
+  await click('g[data-id="1"]');
+  assert.equal(await page.innerText(".hero h2"), "早市");
+  await click("#details [data-resume]");
+  assert.equal(await page.innerText(".hero h2"), "湖边茶座");
+  assert.match(await page.innerText(".liveNext"), /城市展览馆/);
+  assert.match(
+    await page.innerText(".deadline"),
+    /14:00[\s\S]*到站 15:00 [\s\S]*到最终目的地 16:00/,
+  );
+  assert.equal((await saved()).items[0].state, "");
+  await click("[data-map=fun]");
+  assert.equal(await page.innerText(".hero h2"), "湖边茶座");
+  await page.screenshot({ path: "private/continue375.png" });
+  await click(".dock [data-view=plan]");
+  assert(!(await page.isVisible("#row0")));
+  assert.match(await page.innerText("#earlier summary"), /1 待确认/);
+  const snap = await saved();
+  await click("#delay");
+  await page.fill("[name=minutes]", "28");
+  assert(await page.isDisabled("form .active"));
+  await click("#cancel");
+  assert.deepEqual(await saved(), snap);
+  await click("#delay");
+  await page.fill("[name=minutes]", "20");
+  assert.match(await page.innerText("#delayPreview"), /休息 30 → 10/);
+  await click("form .active");
+  assert.deepEqual((await saved()).items, preview);
+  await click(".dock [data-view=trip]");
+  await click("[data-act=完成]");
+  assert.equal(upcoming((await saved()).items)[0].place, "城市展览馆");
+  assert.equal((await saved()).items[0].state, "");
+  await page.context().setOffline(false);
+  await page.reload();
+  await click("#start");
+  assert.equal(await page.innerText(".hero h2"), "城市展览馆");
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  console.log(
+    "Resume, selection, deadlines, rest shortening, offline interaction and reload passed",
+  );
+} finally {
+  await browser.close();
+}

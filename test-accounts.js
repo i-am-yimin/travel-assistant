@@ -112,6 +112,18 @@ try {
   await b.api("accept", { invite }, 404);
   assert.equal((await b.api("read", ref)).plan.expenses[0].cents, 1200);
   await b.api("save", { trip, version: 1, plan, role: "owner" }, 403);
+  await b.api(
+    "save",
+    {
+      trip,
+      version: 1,
+      plan: {
+        ...plan,
+        items: plan.items.map((r, i) => ({ ...r, resume: i === 1 })),
+      },
+    },
+    403,
+  );
   await b.api("invite", { trip, person: c.id, role: "viewer" }, 403);
   await a.api("role", { trip, person: b.id, role: "editor" });
   await b.api("save", { trip, plan: { ...plan, checks: [2] }, version: 1 });
@@ -216,6 +228,7 @@ try {
   await second.getByText(/查看者 · 本机账户/).waitFor({ timeout: 7000 });
   await second.click(".dock [data-view=plan]");
   assert.equal(await second.locator("#add").isVisible(), false);
+  assert.equal(await second.locator("[data-resume]").count(), 0);
   await second.click("#book");
   assert.match(await second.innerText("form"), /1\.25/);
   await click("#dismiss");

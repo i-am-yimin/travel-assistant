@@ -1102,3 +1102,44 @@ html {
 .night #closeAccount {
   color: #ff9c9c;
 }
+
+.deadline {
+  padding: 8px 0;
+}
+.deadline small,
+.deadline b {
+  display: block;
+}
+.deadline b,
+[data-resume] {
+  color: var(--blue);
+}
+.liveNext {
+  font-size: 15px;
+}
+#earlier summary {
+  cursor: pointer;
+  padding: 12px 0;
+  color: var(--sub);
+}
+.details [data-resume] {
+  padding: 4px 0;
+  min-height: 32px;
+}
+.details > div {
+  max-height: 155px;
+}
+.viewer [data-resume] {
+  display: none;
+}
+@media (max-width: 799px) {
+  .started .canvas:not(:has(iframe)) #atlas {
+    min-height: clamp(160px, 24dvh, 220px);
+  }
+  .hero .deadline {
+    font-size: 14px;
+  }
+  .hero p {
+    max-height: 48px;
+  }
+}

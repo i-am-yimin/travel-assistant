@@ -11,7 +11,16 @@ let started = false,
   send,
   chosen,
   recenter;
-import { repo, validate, delay, example } from "./model.js";
+import {
+  repo,
+  validate,
+  delay,
+  example,
+  upcoming,
+  fromIndex,
+  timing,
+  differences,
+} from "./model.js";
 const $ = (s) => document.querySelector(s),
   esc = (s) =>
     s
@@ -136,7 +145,11 @@ function save(plan, message, add = false, selected = day) {
   update(data, selected);
 }
 function tick() {
-  const x = rows.find((x) => !x.state);
+  const x = upcoming(rows)[0];
+  if ($("#now"))
+    $("#now").textContent = new Date(Date.now() + 28800000)
+      .toISOString()
+      .slice(11, 16);
   if (!x) return;
   const mins = Math.ceil(
     (Date.parse(day + "T" + x.time + ":00+08:00") - Date.now()) / 60000,
@@ -185,9 +198,12 @@ function render() {
   if (!days.includes(day))
     day = days.find((d) => d >= today()) || days.at(-1) || today();
   rows = p.items.filter((x) => x.date === day);
-  const pending = rows.filter((x) => !x.state),
+  const safe = timing(rows),
+    prior = fromIndex(rows),
+    unconfirmed = rows.slice(0, prior).filter((r) => !r.state).length;
+  const pending = upcoming(rows),
     [x, next] = pending,
-    n = rows.length - pending.length;
+    n = rows.filter((r) => r.state).length;
   $("#plans").innerHTML = db.list
     .map((q, i) => `<option value="${i}">${esc(q.title)}</option>`)
     .join("");
@@ -198,12 +214,14 @@ function render() {
   const w = p.weather?.find((w) => w.date === day);
   const warnings = rows
     .map((r, i) => risk(r, rows[i + 1]))
-    .filter((s, i) => !rows[i].state && s && !s.startsWith("余量"));
+    .filter(
+      (s, i) => i >= prior && !rows[i].state && s && !s.startsWith("余量"),
+    );
   const previous = $("article")?.scrollTop || 0;
   $("main").innerHTML = `
 <div class="access"><small id="sync" role="status">${session ? roles[currentTrip.role] + " · 本机账户" : "访客体验 · 关闭标签页前请导出"}</small>${currentTrip?.role === "owner" ? '<button id="manageTrip">成员权限</button>' : ""}</div><section id="home">
 <div class="cover">${landscape()}<div class="intro"><small>${days[0] || "待定日期"}　·　${days.length} 天　·　${p.items.length} 站</small><h1>${esc(p.title)}</h1>
-<p>${x ? "从 " + esc(x.place) + " 开始，" + (home ? home.time + " " + (home.returnTrip ? "返程" : "固定安排") : "按你的节奏出发。") : rows.length ? "今天的行程已处理完成" : "先添加想去的地方，再安排时间。"}</p>
+<p>${x ? "从 " + esc(x.place) + " 开始，" + (home ? home.time + " " + (home.returnTrip ? "返程" : "固定安排") : "按你的节奏出发。") : rows.length ? "当前路线已结束，请核对前序站点" : "先添加想去的地方，再安排时间。"}</p>
 <div class="tools"><button id="start" class="active">${rows.length ? (x ? "开始出行" : "回顾行程") : "添加第一站"}</button><button data-view="plan">查看计划</button></div></div></div>
 <h2>旅行准备</h2><div class="menu"><button id="check">行前清单 <small>${p.checks?.length || 0}/5　›</small></button><button id="offline">保存离线行程 <small>TXT　↓</small></button><button id="review">旅行回顾　›</button></div>
 </section>
@@ -221,14 +239,17 @@ function render() {
 <section class="panel">
 <div class="hero">${
     x
-      ? `<small>当前任务　${x.time}　<span id="clock"></span></small><h2>${esc(x.place)}</h2><p>${esc(x.note)}</p>
+      ? `<small>现在 <span id="now"></span> · 计划 ${x.time}　<span id="clock"></span></small><h2>${esc(x.place)}</h2><div class="liveNext">下一站　${next ? next.time + " · " + esc(next.place) : "已是最后一站"}</div>
+<div class="deadline"><b>最晚安全出发　${safe.value}</b><small>${safe.conflict ? "计划冲突 · " : ""}${safe.goals.join(" / ")} · 按填写耗时估算</small></div><p>${esc(x.note)}</p>
 <div class="tools">${nav(x)}开始导航 ↗</a><button data-act="完成">完成</button><button data-act="跳过">跳过</button></div>
-<div class="next">下一站　${next ? next.time + " · " + esc(next.place) : "已是最后一站"}</div>`
+`
       : rows.length
-        ? "行程已处理完毕"
+        ? unconfirmed
+          ? "本段结束，仍有 " + unconfirmed + " 个此前站点待确认"
+          : "行程已处理完毕"
         : "旅行准备就绪，添加第一站吧。"
   }
-<small class="count">已处理 ${n}/${rows.length}　${home ? (home.returnTrip ? "返程 " : "固定 ") + home.time : ""}</small><progress max="${rows.length || 1}" value="${n}"></progress></div>
+<small class="count">${unconfirmed ? "此前 " + unconfirmed + " 站待确认 · " : ""}已处理 ${n}/${rows.length}　${home ? (home.returnTrip ? "返程 " : "固定 ") + home.time : ""}</small><progress max="${rows.length || 1}" value="${n}"></progress></div>
 <div class="heading"><b>行程 ${n}/${rows.length}</b><div><button id="delay" ${x ? "" : "disabled"}>延误重排</button> <button id="add">＋ 加站</button></div></div>${warnings.length ? '<button class="warning" id="risks">' + warnings.length + " 处时间紧张，查看详情　›</button>" : ""}
 <div class="actions"><button id="adjust">临时调整</button><button id="undo">撤销调整</button></div><article>${rows
     .map(
@@ -237,16 +258,27 @@ function render() {
         i,
       ) => `<div id="row${i}" class="row ${r.state ? "muted" : ""}"><time>${r.time}</time><div>
 <button class="place" data-go="${i}">${esc(r.place)}</button>
-<small>${r.fixed ? "固定 " : ""}${r.state || (r === x ? "当前" : "")}</small>
+<small>${r.fixed ? (r.deadline || "固定") + " " : r.must ? "必去 " : ""}${r.state || (r === x ? "当前" : "")}</small>
 <p>${esc(r.note)}</p>
 ${leg(r, i)}
-<div class="tools">${nav(r)}高德 ↗</a><button data-edit="${i}">编辑</button>${r.state ? `<button data-reset="${i}">撤销</button>` : `<button data-skip="${i}">跳过</button>`}</div></div></div>`,
+<div class="tools">${nav(r)}高德 ↗</a><button data-edit="${i}">编辑</button>${r !== x ? `<button data-resume="${i}">从这里继续</button>` : ""}${r.state ? `<button data-reset="${i}">撤销</button>` : `<button data-skip="${i}">跳过</button>`}</div></div></div>`,
     )
     .join("")}</article>
 </section></div>
 <section class="summary"><div><small>预算与提醒</small><h3>${esc(p.budget || "待填写")}</h3><p>${esc(p.memo)}</p><small>${esc(p.change || "初始计划 · 本机数据")}</small></div>
 <div><small>天气 · ${day}</small><h3>${w ? esc(w.city) + "　" + esc(w.temp) + " °C" : "未接入实时数据"}</h3>
 ${w ? `降水概率 ${esc(w.rain)}% · 最大风速 ${esc(w.wind)} km/h<p>${+w.rain >= 40 ? "有降雨风险，带伞并优先室内项目。" : "出发前复查短时天气。"}${+w.wind >= 40 ? " 风较强，减少户外停留。" : ""}</p><small>${esc(w.source)} · 保存于 ${esc(w.updated)} · 缓存</small>` : "可手动填写或按城市查询预报。"}<br><a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Weather by Open-Meteo · GeoNames</a></div></section>`;
+
+  if (prior > 0) {
+    const fold = document.createElement("details");
+    fold.id = "earlier";
+    fold.innerHTML =
+      "<summary>之前 " + prior + " 站 · " + unconfirmed + " 待确认</summary>";
+    for (let i = 0; i < prior; i++) fold.append($("#row" + i));
+    $("article").prepend(fold);
+  }
+  if (currentTrip?.role === "viewer")
+    document.querySelectorAll("[data-resume]").forEach((el) => el.remove());
   $("article").scrollTop = previous;
   if ($("#manageTrip"))
     $("#manageTrip").onclick = () => {
@@ -415,7 +447,7 @@ function draw(index) {
 function pick(i, scroll) {
   const x = rows[i];
   if (!x) return;
-  $("#details").hidden = x === rows.find((r) => !r.state);
+  $("#details").hidden = x === upcoming(rows)[0];
   chosen = i;
   document
     .querySelectorAll(".row")
@@ -424,7 +456,7 @@ function pick(i, scroll) {
     .querySelectorAll("#atlas g[data-id]")
     .forEach((el, j) => el.classList.toggle("chosen", i === j));
   $("#details").innerHTML =
-    `<div><small>${x.state || (x === rows.find((r) => !r.state) ? "当前" : "站点")} ${i + 1}　 /　 ${x.time}</small><b>${esc(x.place)}</b>${leg(x, i)}</div>${nav(x)}导航 ↗</a>`;
+    `<div><small>${x.state || (x === upcoming(rows)[0] ? "当前" : "站点")} ${i + 1}　 /　 ${x.time}</small><b>${esc(x.place)}</b>${leg(x, i)}${selectedTrip()?.role !== "viewer" ? `<button data-resume="${i}">从这里继续</button>` : ""}</div>${nav(x)}导航 ↗</a>`;
   if (scroll) {
     const el = $("#row" + i);
     $("article").scrollTop = el.offsetTop;
@@ -506,6 +538,7 @@ function station(old) {
         "演出",
         "用餐",
         "拍照",
+        "可缩短休息",
       ]
         .map(
           (m) =>
@@ -526,6 +559,22 @@ function station(old) {
       ) +
       field("wait", "额外等候分钟", r.wait, "number", "min=0 max=1440") +
       field("actual", "实际耗时分钟", r.actual, "number", "min=0 max=1440") +
+      '<label>固定时限类型<select name="deadline">' +
+      ["", "到站", "发车", "到最终目的地"]
+        .map(
+          (item) =>
+            '<option value="' +
+            item +
+            '" ' +
+            (r.deadline === item ? "selected" : "") +
+            ">" +
+            (item || "无") +
+            "</option>",
+        )
+        .join("") +
+      '</select></label><label><input type="checkbox" name="must" ' +
+      (r.must ? "checked" : "") +
+      "> 必去 · 保留全部时长</label>" +
       '<label><input type="checkbox" name="returnTrip" ' +
       (r.returnTrip ? "checked" : "") +
       "> 标为返程（自动固定）</label>" +
@@ -546,8 +595,9 @@ function station(old) {
             {
               ...r,
               ...data,
-              fixed: !!data.fixed || !!data.returnTrip,
+              fixed: !!data.fixed || !!data.returnTrip || !!data.deadline,
               returnTrip: !!data.returnTrip,
+              must: !!data.must,
             },
           ],
         },
@@ -563,6 +613,29 @@ $("#plans").onchange = (e) => update({ ...db, index: +e.target.value });
 $("#create").onclick = () => plan(true);
 $("main").onclick = (e) => {
   const { id, dataset: d } = e.target;
+
+  if (d.resume !== undefined && selectedTrip()?.role !== "viewer") {
+    const target = rows[Number(d.resume)];
+    if (!target) return;
+    if (target.state && !confirm("该站已处理。重新打开该站并从这里继续？"))
+      return;
+    save(
+      {
+        ...p,
+        items: p.items.map((r) =>
+          r.date !== day
+            ? r
+            : {
+                ...r,
+                resume: r === target,
+                state: r === target ? "" : r.state,
+              },
+        ),
+      },
+      "从这里继续 · " + target.place,
+    );
+    return;
+  }
   if (d.day) {
     day = d.day;
     render();
@@ -600,35 +673,58 @@ $("main").onclick = (e) => {
   if (id === "edit") plan(false);
   if (id === "add" || d.edit) station(rows[d.edit]);
   if (d.act || d.reset || d.skip) {
-    const x = d.act ? rows.find((i) => !i.state) : rows[d.reset ?? d.skip],
+    const x = d.act ? upcoming(rows)[0] : rows[d.reset ?? d.skip],
       state = d.act || (d.skip ? "跳过" : "");
     save(
       { ...p, items: p.items.map((i) => (i === x ? { ...x, state } : i)) },
       (state || "撤销") + " · " + x.place,
     );
   }
-  if (id === "delay")
+
+  if (id === "delay") {
+    let proposal;
     modal(
-      "顺延至下一固定站为止",
+      "延误预览",
       field(
         "minutes",
         "延误分钟数",
         "15",
         "number",
         'required min="1" max="720"',
-      ),
-      (data) =>
+      ) + '<p id="delayPreview" role="status"></p>',
+      () => {
+        if (!proposal) throw Error("请先解决冲突");
         save(
           {
             ...p,
-            items: [
-              ...p.items.filter((x) => x.date !== day),
-              ...delay(rows, +data.minutes),
-            ],
+            items: [...p.items.filter((r) => r.date !== day), ...proposal],
           },
-          "顺延 " + data.minutes + " 分钟",
-        ),
+          "确认延误调整",
+        );
+      },
     );
+    const input = form.elements.minutes,
+      apply = $("form .active");
+    apply.textContent = "确认应用";
+    input.oninput = () => {
+      try {
+        proposal = delay(rows, Number(input.value));
+        const info = timing(proposal);
+        $("#delayPreview").textContent =
+          differences(rows, proposal).join("\n") +
+          "\n" +
+          info.goals.join(" / ") +
+          "\n最晚安全出发（估算） " +
+          info.value;
+        apply.disabled = false;
+      } catch (err) {
+        proposal = null;
+        apply.disabled = true;
+        $("#delayPreview").textContent = err.message + " 原计划未变。";
+      }
+    };
+    input.oninput();
+  }
 };
 $("#theme").onclick = () => document.body.classList.toggle("night");
 $("#importer").onclick = () => $("input[type=file]").click();

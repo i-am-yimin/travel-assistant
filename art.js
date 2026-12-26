@@ -1,3 +1,4 @@
+import { upcoming } from "./model.js";
 // Hand-drawn landmarks in a non-geographic, serpentine itinerary.
 const roofs =
   '<path fill="#f4734f" d="M-24 -6Q-9 -5 0 -17Q10 -6 24 -6L20 0H-20Z"/>';
@@ -36,7 +37,7 @@ export function diagram(rows, fun, esc) {
       55 + line * 150 + (fun ? (i % 2 ? -9 : 10) : 0),
     ];
   });
-  const active = rows.findIndex((r) => !r.state);
+  const active = rows.indexOf(upcoming(rows)[0]);
   const link = points
     .slice(1)
     .map(([x, y], i) => {

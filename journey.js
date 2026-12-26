@@ -1,4 +1,4 @@
-import { delay } from "./model.js";
+import { delay, upcoming, differences, timing } from "./model.js";
 import { total, format } from "./ledger.js";
 export function landscape() {
   return `<svg class="landscape" viewBox="0 0 840 360" preserveAspectRatio="xMidYMid slice" aria-label="海湾日出插画" role="img">
@@ -113,30 +113,17 @@ export function tools({ p, day, rows, modal, form, dialog, save, esc }) {
           const [mins, text] = actions[b.dataset.case];
           reason = b.dataset.case + " · 顺延 " + mins + " 分钟";
           const preview = $("#preview");
-          const anchor = rows.find((x) => x.fixed && !x.state);
+          const anchor = upcoming(rows).find((x) => x.fixed);
           try {
             if (!rows.some((x) => !x.state)) throw Error("没有待处理站点");
             replacement = delay(rows, mins);
-            const changes = replacement.flatMap((x, i) =>
-              x.time === rows[i].time
-                ? []
-                : [x.place + "　" + rows[i].time + " → " + x.time],
-            );
-            const fixed = replacement.findIndex((x) => x.fixed && !x.state);
-            let gap = "";
-            if (fixed > 0) {
-              const toMin = (t) => +t.slice(0, 2) * 60 + Number(t.slice(3));
-              const prev = replacement[fixed - 1];
-              const left =
-                toMin(anchor.time) -
-                toMin(prev.time) -
-                Number(prev.actual || prev.duration || 0) -
-                Number(prev.wait || 0);
-              if (left < 0)
-                throw Error("预计耗时会冲突，请缩短或跳过可选项目。");
-              gap =
-                "\n距固定点余量 " + left + " 分钟（未填耗时按零计算，请复核）";
-            }
+            const changes = differences(rows, replacement);
+            const info = timing(replacement);
+            const gap =
+              "\n最晚安全出发（估算） " +
+              info.value +
+              " · " +
+              info.goals.join(" / ");
             preview.textContent = [
               text,
               ...changes,

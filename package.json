@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node test.js",
+    "test": "node test.js && node test-trip.js",
     "test:accounts": "node test-accounts.js",
     "test:security": "node test-security.js"
   },
