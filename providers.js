@@ -51,15 +51,27 @@ export async function forecast(city, date) {
     source: "Open-Meteo",
   };
 }
-export function amap(frame, options, onPick, status) {
+export function amap(frame, options, onPick, status, pin) {
   let timeout = setTimeout(() => status("地图连接超时，请切回示意图"), 15000);
   const send = (data) => frame.contentWindow?.postMessage(data, "*");
-  frame.onload = () => send(options);
+  frame.onload = () => {
+    frame.onload = null;
+    send(options);
+  };
+  send.dispose = () => {
+    clearTimeout(timeout);
+    frame.onload = null;
+  };
   frame.src = "/map.html";
   window.onmessage = (e) => {
-    if (e.source !== frame.contentWindow) return;
+    if (!frame.isConnected || e.source !== frame.contentWindow || !e.data)
+      return;
     clearTimeout(timeout);
-    if (Number.isInteger(e.data.pick)) {
+    if (
+      Number.isInteger(e.data.pick) &&
+      e.data.pick >= 0 &&
+      e.data.pick < options.places.length
+    ) {
       onPick(e.data.pick);
       if (
         e.data.name &&
@@ -72,8 +84,18 @@ export function amap(frame, options, onPick, status) {
             e.data.address +
             "。确定为目标地点？仅在共享位置时估算直线距离。",
         )
-      )
+      ) {
+        const pos = e.data.position;
+        if (
+          Array.isArray(pos) &&
+          pos.length === 2 &&
+          pos.every(Number.isFinite) &&
+          Math.abs(pos[0]) <= 180 &&
+          Math.abs(pos[1]) <= 90
+        )
+          pin(e.data.pick, pos);
         send({ verify: e.data.pick });
+      }
     }
     if (e.data.proximity)
       document.querySelector("#proximity").textContent = e.data.proximity;

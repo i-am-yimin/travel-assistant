@@ -28,10 +28,135 @@ const $ = (s) => document.querySelector(s),
       .replaceAll("<", "&lt;")
       .replaceAll('"', "&quot;");
 const today = () => new Date(Date.now() + 28800000).toISOString().slice(0, 10);
-const nav = (x) =>
-  '<a target="_blank" rel="noreferrer" href="https://uri.amap.com/search?keyword=' +
-  encodeURIComponent(x.place) +
-  '&callnative=1">';
+const nav = (x) => '<button type="button" data-nav="' + rows.indexOf(x) + '">';
+const pins = new Map();
+function network() {
+  const off = !navigator.onLine;
+  if ($("#net"))
+    $("#net").textContent = off ? "离线 · 保留已加载的计划，请勿刷新" : "";
+  if ($("#provider")) $("#provider").disabled = off;
+  if (off && send) {
+    draw(chosen || 0);
+    dialog.close();
+  }
+  if ($("#handoff")) {
+    $("#handoff").hidden = off;
+    $("#netHint").textContent = off
+      ? "当前离线，可复制地点，联网后再打开地图。"
+      : "仅点击下方链接才向高德发送此地点或已核对的标记。行笺不会附带你的当前位置。请在高德确认终点、起点和交通方式。";
+  }
+}
+for (const name of ["online", "offline"]) addEventListener(name, network);
+function navigateTo(i) {
+  const row = rows[i],
+    pin = pins.get(i);
+  const url = new URL("https://uri.amap.com/" + (pin ? "marker" : "search"));
+  url.search = new URLSearchParams({
+    ...(pin
+      ? { position: pin.join(","), name: row.place, coordinate: "gaode" }
+      : { keyword: row.place, view: "map" }),
+    src: "xingjian",
+    callnative: "1",
+  });
+  const native = esc(url.href);
+  url.searchParams.set("callnative", "0");
+  form.innerHTML =
+    "<h3>确认目的地</h3><small>" +
+    row.time +
+    " · " +
+    (pin ? "已核对高德标记" : "按地点名称搜索 · 请留意同名地点") +
+    '</small><textarea readonly aria-label="目的地">' +
+    esc(row.place) +
+    '</textarea><button type="button" id="copyPlace">复制地点</button><p role="status" id="netHint"></p><div id="handoff"><a class="active" target="_blank" rel="noreferrer" href="' +
+    native +
+    '">打开高德地图 ↗</a><a target="_blank" rel="noreferrer" href="' +
+    esc(url.href) +
+    '">使用网页版 ↗</a></div><button type="button" id="backTrip">返回行程</button>';
+  $("#copyPlace").onclick = async (e) => {
+    const button = e.currentTarget,
+      area = form.querySelector("textarea");
+    try {
+      await navigator.clipboard.writeText(row.place);
+      button.textContent = "已复制";
+    } catch {
+      area.focus();
+      area.select();
+      button.textContent = "已选中，请手动复制";
+    }
+  };
+  network();
+  showSheet();
+}
+function showSheet() {
+  form.onsubmit = (e) => e.preventDefault();
+  $("#backTrip").onclick = () => dialog.close();
+  dialog.showModal();
+}
+function pocket() {
+  const [x, next] = upcoming(rows),
+    safe = timing(rows);
+  const lines = [
+    "行笺   /   " + day,
+    "当前站",
+    x.time + "   " + x.place,
+    "下一站",
+    next ? next.time + "   " + next.place : "已是最后一站",
+    "最晚安全出发",
+    safe.value + "  " + (safe.conflict ? "计划冲突" : ""),
+    ...safe.goals,
+    "按计划耗时估算 · 不含实时路况",
+    "生成于 " + new Date().toLocaleString("zh-CN"),
+  ];
+  const canvas = document.createElement("canvas"),
+    ctx = canvas.getContext("2d");
+  const layout = [];
+  let y = 38;
+  lines.forEach((line, i) => {
+    const size = [2, 4, 6].includes(i) ? 32 : 21;
+    const font = (size === 32 ? "600 " : "") + size + "px system-ui";
+    ctx.font = font;
+    let part = "";
+    const flush = () => {
+      layout.push({
+        text: part,
+        font,
+        y: (y += size + 13),
+        color: size === 32 ? "#142335" : i < 6 ? "#095dc2" : "#485365",
+      });
+      part = "";
+    };
+    for (const ch of line) {
+      if (ctx.measureText(part + ch).width > 486) flush();
+      part += ch;
+    }
+    flush();
+    y += 12;
+  });
+  canvas.width = 1140;
+  canvas.height = (y + 42) * 2;
+  ctx.scale(2, 2);
+  ctx.fillStyle = "#f3f7fd";
+  ctx.fillRect(0, 0, 570, y + 42);
+  for (const item of layout) {
+    ctx.font = item.font;
+    ctx.fillStyle = item.color;
+    ctx.fillText(item.text, 42, item.y);
+  }
+  form.innerHTML =
+    '<h3>离线出行卡</h3><div id="snapshot"></div><p>静态图片含地点与时间，退出后文件仍会保留。请仅在个人设备保存，计划变化后重新生成。</p><div class="tools"><button type="button" class="active" id="saveCard">保存图片</button><button type="button" id="backTrip">返回行程</button></div>';
+  canvas.setAttribute("aria-label", lines.join(" · "));
+  $("#snapshot").append(canvas);
+  $("#saveCard").onclick = () =>
+    canvas.toBlob((blob) => {
+      if (!blob) return alert("保存失败，请截图留存");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "trip-" + day + ".png";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    });
+  showSheet();
+}
 
 let session;
 try {
@@ -47,9 +172,16 @@ try {
 const channel = window.BroadcastChannel
   ? new BroadcastChannel("journey-auth")
   : {};
-channel.onmessage = () => location.reload();
+function clearSession() {
+  tracking.stop();
+  send?.dispose();
+  window.onmessage = null;
+  document.body.replaceChildren();
+  location.reload();
+}
+channel.onmessage = clearSession;
 addEventListener("pageshow", (e) => {
-  if (e.persisted) location.reload();
+  if (e.persisted) clearSession();
 });
 function selectedTrip() {
   return session?.trips[db.index];
@@ -154,6 +286,7 @@ function tick() {
   const mins = Math.ceil(
     (Date.parse(day + "T" + x.time + ":00+08:00") - Date.now()) / 60000,
   );
+  if (!$("#clock")) return;
   $("#clock").textContent =
     mins < 0
       ? "已过计划时间 " + -mins + " 分钟"
@@ -230,7 +363,7 @@ function render() {
 <div class="dock"><button data-view="home">概览</button><button data-view="plan">行程</button><button data-view="trip">出行</button><div id="wallet"></div></div><div class="grid"><section class="canvas">
 <div class="strip"><button id="weather">☁　${w ? esc(w.city) + " " + esc(w.temp) + "°C · 降水 " + esc(w.rain) + "%" : "天气 · 待查询"}　›</button><span>${home ? (home.returnTrip ? "返程 " : "末个固定点 ") + home.time : "未设返程"}</span></div>
 <div class="switcher"><button data-map="road">道路图</button><button data-map="line">路线简图</button><button data-map="fun">Q 版地图</button></div><div id="atlas"></div>
-<div class="mapbar"><small id="status"></small><button id="provider">配置高德</button></div>
+<small id="net" role="status"></small><div class="mapbar"><small id="status"></small><button id="provider">配置高德</button></div>
 <div class="tracking"><button id="locate"></button><button id="pause">暂停</button><button id="follow">跟随位置</button><button id="current">回到当前</button></div><small id="proximity"></small>
 <small id="geo" role="status"></small>
 <div class="zoom"><button id="plus" aria-label="放大">＋</button><button id="minus" aria-label="缩小">－</button><button id="fit">全程</button></div>
@@ -240,8 +373,8 @@ function render() {
 <div class="hero">${
     x
       ? `<small>现在 <span id="now"></span> · 计划 ${x.time}　<span id="clock"></span></small><h2>${esc(x.place)}</h2><div class="liveNext">下一站　${next ? next.time + " · " + esc(next.place) : "已是最后一站"}</div>
-<div class="deadline"><b>最晚安全出发　${safe.value}</b><small>${safe.conflict ? "计划冲突 · " : ""}${safe.goals.join(" / ")} · 按填写耗时估算</small></div><p>${esc(x.note)}</p>
-<div class="tools">${nav(x)}开始导航 ↗</a><button data-act="完成">完成</button><button data-act="跳过">跳过</button></div>
+<div class="deadline"><b>最晚安全出发　${safe.value}</b><small>${safe.conflict ? "计划冲突 · " : ""}${safe.goals.join(" / ")} · 按填写耗时估算</small></div><button id="pocket">离线出行卡 ↓</button><p>${esc(x.note)}</p>
+<div class="tools">${nav(x)}开始导航</button><button data-act="完成">完成</button><button data-act="跳过">跳过</button></div>
 `
       : rows.length
         ? unconfirmed
@@ -261,7 +394,7 @@ function render() {
 <small>${r.fixed ? (r.deadline || "固定") + " " : r.must ? "必去 " : ""}${r.state || (r === x ? "当前" : "")}</small>
 <p>${esc(r.note)}</p>
 ${leg(r, i)}
-<div class="tools">${nav(r)}高德 ↗</a><button data-edit="${i}">编辑</button>${r !== x ? `<button data-resume="${i}">从这里继续</button>` : ""}${r.state ? `<button data-reset="${i}">撤销</button>` : `<button data-skip="${i}">跳过</button>`}</div></div></div>`,
+<div class="tools">${nav(r)}高德</button><button data-edit="${i}">编辑</button>${r !== x ? `<button data-resume="${i}">从这里继续</button>` : ""}${r.state ? `<button data-reset="${i}">撤销</button>` : `<button data-skip="${i}">跳过</button>`}</div></div></div>`,
     )
     .join("")}</article>
 </section></div>
@@ -315,6 +448,7 @@ ${w ? `降水概率 ${esc(w.rain)}% · 最大风速 ${esc(w.wind)} km/h<p>${+w.r
   $("#sky").disabled = currentTrip?.role === "viewer";
   $("#sky").textContent = w ? w.temp + "°C · " + w.rain + "% 降水" : "天气";
   $("#provider").onclick = provider;
+  network();
 
   function view(target, scroll = true) {
     if (screen === "trip" && target !== "trip") tracking.stop();
@@ -355,6 +489,8 @@ function leg(r, i) {
   return `<div class="leg">${esc(r.mode || "待安排")} · ${r.actual ? "实际 " + esc(r.actual) + " 分" : r.duration ? "预计 " + esc(r.duration) + " 分" : "计划"} ${r.wait ? "＋ 等候 " + esc(r.wait) + " 分" : ""} <span class="${margin.startsWith("余量") ? "" : "warn"}">${margin}</span> ${r.mode === "铁路" ? '<a href="https://www.12306.cn/" target="_blank" rel="noreferrer">12306 ↗</a>' : ""}</div>`;
 }
 function draw(index) {
+  pins.clear();
+  send?.dispose();
   tracking.detach();
   send = null;
   window.onmessage = null;
@@ -456,7 +592,7 @@ function pick(i, scroll) {
     .querySelectorAll("#atlas g[data-id]")
     .forEach((el, j) => el.classList.toggle("chosen", i === j));
   $("#details").innerHTML =
-    `<div><small>${x.state || (x === upcoming(rows)[0] ? "当前" : "站点")} ${i + 1}　 /　 ${x.time}</small><b>${esc(x.place)}</b>${leg(x, i)}${selectedTrip()?.role !== "viewer" ? `<button data-resume="${i}">从这里继续</button>` : ""}</div>${nav(x)}导航 ↗</a>`;
+    `<div><small>${x.state || (x === upcoming(rows)[0] ? "当前" : "站点")} ${i + 1}　 /　 ${x.time}</small><b>${esc(x.place)}</b>${leg(x, i)}${selectedTrip()?.role !== "viewer" ? `<button data-resume="${i}">从这里继续</button>` : ""}</div>${nav(x)}导航</button>`;
   if (scroll) {
     const el = $("#row" + i);
     $("article").scrollTop = el.offsetTop;
@@ -614,6 +750,8 @@ $("#create").onclick = () => plan(true);
 $("main").onclick = (e) => {
   const { id, dataset: d } = e.target;
 
+  if (id === "pocket") return pocket();
+  if (d.nav !== undefined) return navigateTo(+d.nav);
   if (d.resume !== undefined && selectedTrip()?.role !== "viewer") {
     const target = rows[Number(d.resume)];
     if (!target) return;
@@ -831,8 +969,9 @@ function provider() {
     draw(chosen);
     return;
   }
+  const local = ["localhost", "127.0.0.1"].includes(location.hostname);
   modal(
-    "高德地图 · 本地调试",
+    local ? "高德地图 · 本地调试" : "高德地图 · 需安全代理",
     "<p>保存即同意加载高德 SDK，并将当天 " +
       rows.length +
       " 个地点名称发给高德检索。仅展示首个匹配地点，请核对地点。密钥仅供本次视图使用，保存后断开道路底图。</p>" +
@@ -843,14 +982,21 @@ function provider() {
         "password",
         "required autocomplete=off",
       ) +
-      field(
-        "secret",
-        "安全密钥（已部署代理时留空）",
-        "",
-        "password",
-        "autocomplete=off",
-      ),
+      (local
+        ? field(
+            "secret",
+            "安全密钥（已部署代理时留空）",
+            "",
+            "password",
+            "autocomplete=off",
+          )
+        : "<small>仅填写浏览器端 Key，安全密钥由本站代理保管。</small>"),
     (options) => {
+      if (!local) delete options.secret;
+      if (!navigator.onLine) {
+        alert("网络已断开，请使用简图");
+        return;
+      }
       const atlas = $("#atlas"),
         status = $("#status");
       status.textContent = "正在加载高德地图…";
@@ -860,16 +1006,24 @@ function provider() {
       $("#minus").onclick = () => send?.({ zoom: -1 });
       $("#fit").onclick = () => send?.({ fit: true });
       atlas.innerHTML =
-        '<iframe title="高德地图" sandbox="allow-scripts"></iframe>';
+        '<iframe referrerpolicy="no-referrer" allow="geolocation &apos;none&apos;" title="高德地图" sandbox="allow-scripts"></iframe>';
       send = amap(
         $("iframe"),
         { ...options, places: rows.map((r) => r.place) },
         (i) => pick(i, true),
         (msg) => (status.textContent = msg),
+        (i, pos) => pins.set(i, pos),
       );
       tracking.refresh();
-      queueMicrotask(() => form.replaceChildren());
     },
+  );
+  const fields = [...form.querySelectorAll("input")];
+  dialog.addEventListener(
+    "close",
+    () => {
+      for (const input of fields) input.value = "";
+    },
+    { once: true },
   );
 }
 $("#library").onclick = () => {

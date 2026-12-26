@@ -134,15 +134,15 @@ h3 {
   flex-wrap: wrap;
 }
 .active,
-.hero a,
-.details a {
+.hero [data-nav],
+.details [data-nav] {
   background: #0865d7;
   color: #fff;
   font-weight: 600;
 }
 .active:hover,
-.hero a:hover,
-.details a:hover {
+.hero [data-nav]:hover,
+.details [data-nav]:hover {
   background: #0651ad;
 }
 .cover,
@@ -465,7 +465,7 @@ iframe {
   background: var(--paper);
   border-radius: 15px;
 }
-.details a {
+.details [data-nav] {
   white-space: nowrap;
 }
 .details b {
@@ -1064,7 +1064,7 @@ html {
 .viewer .bill {
   pointer-events: none;
 }
-.viewer .hero a {
+.viewer .hero [data-nav] {
   display: inline-block;
 }
 @media (max-width: 560px) {
@@ -1142,4 +1142,38 @@ html {
   .hero p {
     max-height: 48px;
   }
+}
+
+#snapshot canvas {
+  width: 100%;
+  border-radius: 16px;
+}
+#handoff:not([hidden]) {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+#handoff a,
+#pocket {
+  padding: 12px 0;
+  min-height: 44px;
+}
+#handoff a.active {
+  padding: 12px 16px;
+  border-radius: 12px;
+}
+#net:not(:empty) {
+  display: block;
+  padding: 8px;
+}
+#pocket {
+  color: var(--blue);
+  font-size: 14px;
+}
+#netHint {
+  line-height: 1.55;
+}
+#copyPlace {
+  color: var(--blue);
 }

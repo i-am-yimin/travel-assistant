@@ -69,9 +69,10 @@ window.onmessage = async (e) => {
   started = true;
   if (secret && !["localhost", "127.0.0.1"].includes(location.hostname))
     return notify("生产环境须配置服务端代理");
-  window._AMapSecurityConfig = secret
-    ? { securityJsCode: secret }
-    : { serviceHost: location.origin + "/_AMapService" };
+  window._AMapSecurityConfig =
+    secret && ["localhost", "127.0.0.1"].includes(location.hostname)
+      ? { securityJsCode: secret }
+      : { serviceHost: location.origin + "/_AMapService" };
   const script = document.createElement("script");
   script.src =
     "https://webapi.amap.com/maps?v=2.0&key=" +
@@ -104,6 +105,7 @@ window.onmessage = async (e) => {
             parent.postMessage(
               {
                 pick: i,
+                position: [poi.location.lng, poi.location.lat],
                 name: poi.name,
                 address: typeof poi.address === "string" ? poi.address : "",
               },

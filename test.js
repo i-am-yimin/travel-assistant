@@ -142,13 +142,22 @@ try {
   assert.equal(await page.evaluate(() => window.clears), 5);
   await click("#library");
   await click('[data-trip="1"]');
+  await click("#start");
+  await click("#locate");
+  await page.evaluate(() =>
+    window.emitPosition({
+      coords: { latitude: 0, longitude: 0, accuracy: 5 },
+      timestamp: Date.now() - 61000,
+    }),
+  );
+  assert.match(await page.innerText("#geo"), /过期/);
   await page.reload();
   await click("#start");
-  await page.waitForSelector(".hero a");
+  await click(".hero [data-nav]");
   assert.equal(
-    new URL(await page.getAttribute(".hero a", "href")).searchParams.get(
-      "keyword",
-    ),
+    new URL(
+      await page.getAttribute("#handoff a.active", "href"),
+    ).searchParams.get("keyword"),
     "杭州 & 西湖",
   );
   await page
@@ -157,11 +166,12 @@ try {
       route.fulfill({ body: "Map test" }),
     );
   const popup = page.waitForEvent("popup");
-  await click(".hero a");
+  await click("#handoff a.active");
   const map = await popup;
   await map.waitForLoadState();
   assert.equal(new URL(map.url()).hostname, "uri.amap.com");
   await map.close();
+  await click("#backTrip");
 
   await click('g[data-id="1"]');
   assert.match(await page.innerText("#details"), /10:00/);
@@ -178,19 +188,25 @@ try {
   await click('[data-map="road"]');
   await click("#provider");
   await fill("key", "test");
+  await click("#cancel");
+  await page.waitForFunction(() => !document.querySelector("[name=key]").value);
+  await click("#provider");
+  await fill("key", "test");
   await fill("secret", "test");
   await click("form .active");
   await page.getByText(/加载失败/).waitFor();
   await click("#provider");
 
   await page.unroute("https://webapi.amap.com/**");
+  page.removeAllListeners("dialog");
+  page.on("dialog", (d) => d.accept());
   await page.route("https://webapi.amap.com/**", (route) =>
     route.fulfill({
       contentType: "text/javascript",
       body: `
 window.AMap={
 Map:class {setFitView(){} setZoomAndCenter(){}},
-PlaceSearch:class {search(name,cb){cb('complete',{poiList:{pois:[{name,location:{}}]}})}},
+PlaceSearch:class {search(name,cb){cb('complete',{poiList:{pois:[{name,location:{lng:121.287689,lat:31.234527}}]}})}},
 Marker:class {on(type,cb){cb()} getPosition(){return {}}},
 Polyline:class {}
 }
@@ -202,6 +218,19 @@ Polyline:class {}
   await fill("secret", "test");
   await click("form .active");
   await page.getByText(/已匹配 2/).waitFor();
+  await click(".hero [data-nav]");
+  const marker = new URL(await page.getAttribute("#handoff a.active", "href"));
+  assert.equal(marker.pathname, "/marker");
+  assert.equal(marker.searchParams.get("position"), "121.287689,31.234527");
+  assert.equal(
+    new URL(
+      await page.getAttribute("#handoff a:last-child", "href"),
+    ).searchParams.get("callnative"),
+    "0",
+  );
+  await click("#backTrip");
+  page.removeAllListeners("dialog");
+  page.on("dialog", (d) => d.dismiss());
   assert.match(await page.innerText("#details"), /10:00/);
   await click("#provider");
   await page.route("https://geocoding-api.open-meteo.com/**", (r) => r.abort());

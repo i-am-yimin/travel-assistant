@@ -84,6 +84,36 @@ try {
     await page.innerText(".deadline"),
     /14:00[\s\S]*到站 15:00 [\s\S]*到最终目的地 16:00/,
   );
+
+  for (const width of [320, 375, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    await click("#pocket");
+    assert.match(
+      await page.getAttribute("#snapshot canvas", "aria-label"),
+      /湖边茶座.*城市展览馆.*14:00.*15:00.*16:00/,
+    );
+    assert(
+      await page.evaluate(
+        () =>
+          document.querySelector("dialog").scrollWidth <=
+          document.querySelector("dialog").clientWidth + 1,
+      ),
+    );
+    await page.screenshot({ path: "private/card" + width + ".png" });
+    if (width === 375) {
+      const download = page.waitForEvent("download");
+      await click("#saveCard");
+      assert.match((await download).suggestedFilename(), /png$/);
+      assert.equal(await (await download).failure(), null);
+    }
+    await click("#backTrip");
+    await click(".hero [data-nav]");
+    assert(await page.isHidden("#handoff"));
+    await click("#copyPlace");
+    await page.getByText(/已复制|已选中/).waitFor();
+    await click("#backTrip");
+  }
+  await page.setViewportSize({ width: 375, height: 812 });
   assert.equal((await saved()).items[0].state, "");
   await click("[data-map=fun]");
   assert.equal(await page.innerText(".hero h2"), "湖边茶座");

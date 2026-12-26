@@ -151,10 +151,13 @@ try {
     "Session, isolation, roles, invitation lifecycle, conflicts passed",
   );
   browser = await chromium.launch({ channel: "msedge" });
-  const page = await browser.newPage({ viewport: { width: 375, height: 850 } });
+  const context = await browser.newContext({
+    viewport: { width: 375, height: 850 },
+  });
+  const page = await context.newPage();
   page.setDefaultTimeout(7000);
   const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("pageerror", (e) => errors.push(e.stack));
   const click = (s) => page.click(s),
     fill = (name, val) => page.fill("[name=" + name + "]", val);
   await page.goto(origin);
@@ -242,7 +245,15 @@ try {
     await page.screenshot({ path: "private/account" + width + ".png" });
   }
   await click("#identity");
+  const peer = await page.context().newPage();
+  await peer.goto(origin);
+  await peer.waitForSelector("#start");
+  await peer.click(".dock [data-view=plan]");
+  await peer.click("#row0 [data-nav]");
   await click("#logout");
+  await peer.getByText(/访客体验 ·/).waitFor({ timeout: 8000 });
+  assert(!(await peer.content()).includes("账户测试旅行"));
+  await peer.close();
   await page.getByText(/访客体验 ·/).waitFor();
   assert(
     !(await page.evaluate(() =>

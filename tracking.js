@@ -9,6 +9,7 @@ export function tracker(getFrame) {
     expiry;
   const $ = (s) => document.querySelector(s);
   function refresh() {
+    if (!$("#locate")) return;
     const active = watch !== null;
     $("#locate").textContent = active ? "停止定位" : "◎ 开始实时定位";
     $("#locate").classList.toggle("recording", active);
