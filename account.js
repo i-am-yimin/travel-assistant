@@ -1,4 +1,6 @@
-const capabilities = await fetch("/capabilities")
+const capabilities = await fetch("/capabilities", {
+  signal: AbortSignal.timeout(5000),
+})
   .then((r) => r.json())
   .catch(() => ({ mail: false, registration: false }));
 const $ = (s) => document.querySelector(s);
@@ -8,6 +10,7 @@ export async function call(action, data = {}) {
   try {
     res = await fetch("/api/" + action, {
       method: "POST",
+      signal: AbortSignal.timeout(action === "state" ? 6000 : 20000),
       headers: { "Content-Type": "application/json", "X-Journey": "1" },
       body: JSON.stringify(data),
       cache: "no-store",
@@ -209,6 +212,7 @@ export function accountPanel({
 ${capabilities.mail && !register ? '<button id="recover" type="button">忘记密码</button>' : ""}<button type="button" id="guest">继续访客体验</button>`,
       async (data) => {
         await call(register ? "register" : "login", data);
+        if (!register) sessionStorage.removeItem("journey-resume");
         if (register) login(false, "注册请求已处理，请用邮箱和密码登录。");
         else {
           if (window.BroadcastChannel)

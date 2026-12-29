@@ -13,6 +13,7 @@ const types = new Map(
     "/tracking.js": "text/javascript",
     "/ledger.js": "text/javascript",
     "/journey.js": "text/javascript",
+    "/shell.js": "text/javascript",
     "/app.js": "text/javascript",
     "/model.js": "text/javascript",
     "/account.js": "text/javascript",

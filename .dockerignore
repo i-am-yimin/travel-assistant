@@ -18,3 +18,5 @@
 !schema.sql
 !migration-002.sql
 !backup.py
+
+!shell.js

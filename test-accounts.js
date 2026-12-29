@@ -191,6 +191,28 @@ try {
   );
   await click("#start");
   await click("[data-map=fun]");
+  await click("#pocket");
+  await click("#prepare");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#prepared")?.textContent.includes("已准备好") &&
+      navigator.serviceWorker.controller,
+  );
+  await click("#backTrip");
+  await context.setOffline(true);
+  await page.reload();
+  await page.waitForSelector("#retry");
+  assert(!(await page.content()).includes("示例落客区"));
+  assert(
+    !(await page.evaluate(() => JSON.stringify(sessionStorage))).includes(
+      "账户测试旅行",
+    ),
+  );
+  await context.setOffline(false);
+  await click("#retry");
+  await page.waitForSelector(".hero h2");
+  assert.match(await page.innerText(".hero"), /示例落客区/);
+
   await click("[data-act=完成]");
   await page.getByText("行程已处理完毕", { exact: false }).first().waitFor();
   await page.route("**/api/save", (r) => r.abort(), { times: 1 });
@@ -198,14 +220,18 @@ try {
   await fill("amount", "0.25");
   await click("form .active");
   const backup = page.waitForEvent("download");
+  assert(await page.isVisible("#retrySave"));
   await click("#draft");
   const draft = JSON.parse(
     (await import("node:fs")).readFileSync(await (await backup).path(), "utf8"),
   );
   assert.equal(draft.expenses[0].cents, 25);
-  await click("#discard");
+  await click("#retrySave");
+  await page.waitForFunction(() =>
+    document.querySelector("#book")?.textContent.includes("0.25"),
+  );
   await click("#quick");
-  await fill("amount", "1.25");
+  await fill("amount", "1.00");
   await click("form .active");
   await page.waitForFunction(() =>
     document.querySelector("#book")?.textContent.includes("1.25"),

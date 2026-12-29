@@ -1220,3 +1220,17 @@ textarea[aria-label="目的地"] {
 .started .hero .tools {
   margin-top: 10px;
 }
+
+.recovery {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 10px;
+}
+.recovery small {
+  display: block;
+  line-height: 1.6;
+}
+#reconnect {
+  color: var(--blue);
+  min-height: 44px;
+}

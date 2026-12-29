@@ -108,6 +108,20 @@ try {
   await page.evaluate(() => delete navigator.clipboard);
   assert(!decodeURIComponent(search.href).includes("等同伴"));
   await click("#backTrip");
+  await click("#pocket");
+  await click("#prepare");
+  await page.waitForFunction(() =>
+    document.querySelector("#prepared").textContent.includes("已开启"),
+  );
+  await click("#backTrip");
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  const urls = await page.evaluate(async () =>
+    (await (await caches.open((await caches.keys())[0])).keys()).map(
+      (r) => new URL(r.url).pathname,
+    ),
+  );
+  assert(urls.includes("/app.js"));
+  assert(urls.every((x) => x === "/" || /^\/[a-z]+\.(js|css)$/.test(x)));
   await page.context().setOffline(true);
   await click('g[data-id="1"]');
   assert.equal(await page.innerText(".hero h2"), "早市");
@@ -169,12 +183,40 @@ try {
   await click("form .active");
   assert.deepEqual((await saved()).items, preview);
   await click(".dock [data-view=trip]");
-  await click("[data-act=完成]");
+  await page.reload();
+  await page.waitForSelector(".hero h2");
+  assert.equal(await page.innerText(".hero h2"), "湖边茶座");
+  assert.match(await page.innerText(".deadline"), /14:20/);
+  assert.match(await page.innerText(".hero"), /西门/);
+  await click("[data-act=跳过]");
+  assert.match(await page.innerText("form"), /城市展览馆/);
+  await click("#backTrip");
+  assert.equal(await page.innerText(".hero h2"), "湖边茶座");
+  await click("[data-act=跳过]");
+  await click("#confirmSkip");
   assert.equal(upcoming((await saved()).items)[0].place, "城市展览馆");
   assert.equal((await saved()).items[0].state, "");
-  await page.context().setOffline(false);
   await page.reload();
-  await click("#start");
+  await page.waitForSelector(".hero h2");
+  assert.equal(await page.innerText(".hero h2"), "城市展览馆");
+  for (const width of [320, 1280, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    await page.reload();
+    await page.waitForSelector(".hero h2");
+    assert.equal(await page.innerText(".hero h2"), "城市展览馆");
+    assert.match(await page.innerText(".deadline"), /到最终目的地 16:00/);
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await page.screenshot({ path: "private/recovered" + width + ".png" });
+  }
+  await page.context().setOffline(false);
+  await click("#reconnect");
+  await page.waitForSelector("#reconnect", { state: "hidden" });
+  await page.reload();
+  await page.waitForSelector(".hero h2");
   assert.equal(await page.innerText(".hero h2"), "城市展览馆");
   assert(
     await page.evaluate(

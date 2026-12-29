@@ -264,9 +264,11 @@ Polyline:class {}
   await click('.dock [data-view="trip"]');
   await click("[data-act=完成]");
   await click("[data-act=跳过]");
+  assert.match(await page.innerText("form"), /保留关键站点/);
+  await click("#backTrip");
   await click('.dock [data-view="plan"]');
   await click('[data-reset="0"]');
-  await click('[data-reset="1"]');
+
   await click('[data-edit="0"]');
   await fill("time", "09:25");
   await page.selectOption("[name=mode]", "地铁");

@@ -47,12 +47,33 @@ const cardTarget = (x) =>
 const pins = new Map();
 function network() {
   const off = !navigator.onLine;
-  if ($("#net"))
-    $("#net").textContent = off ? "离线 · 保留已加载的计划，请勿刷新" : "";
+  if ($("#net")) {
+    const net = $("#net");
+    net.textContent =
+      off || recovering
+        ? session
+          ? "账户离线 · 仅已加载内容，请勿刷新"
+          : sessionStorage.getItem(resumeKey)
+            ? "访客副本 · 当前标签页可恢复"
+            : "离线 · 请勿刷新，可保存图片"
+        : "";
+    if (recovering && !off)
+      net.textContent = session
+        ? "网络可用 · 账户版本待核对"
+        : "正在使用访客副本 · 服务连接待核对";
+    else if (off && !session && sessionStorage.getItem(resumeKey))
+      net.textContent = "离线 · 当前标签页可恢复";
+    if (recovering || off) {
+      const btn = document.createElement("button");
+      btn.id = "reconnect";
+      btn.textContent = "检查连接";
+      btn.onclick = retryConnection;
+      net.append(btn);
+    }
+  }
   if ($("#provider")) $("#provider").disabled = off;
   if (off && send) {
     draw(chosen || 0);
-    dialog.close();
   }
   if ($("#handoff")) {
     $("#handoff").hidden = off;
@@ -61,7 +82,11 @@ function network() {
       : "点链接将向高德发送相应地点、地址或标记，不附带当前位置。请在高德核对起终点和交通方式。";
   }
 }
-for (const name of ["online", "offline"]) addEventListener(name, network);
+for (const name of ["online", "offline"])
+  addEventListener(name, () => {
+    if (name === "offline") recovering = true;
+    network();
+  });
 function navigateTo(i) {
   const row = rows[i],
     pin = pins.get(i);
@@ -187,6 +212,7 @@ function pocket() {
     '<h3>离线出行卡</h3><div id="snapshot"></div><p>静态图片含地点与时间，退出后文件仍会保留。请仅在个人设备保存，计划变化后重新生成。</p><div class="tools"><button type="button" class="active" id="saveCard">保存图片</button><button type="button" id="backTrip">返回行程</button></div>';
   canvas.setAttribute("aria-label", lines.join(" · "));
   $("#snapshot").append(canvas);
+  setupRecovery();
   $("#saveCard").onclick = () =>
     canvas.toBlob((blob) => {
       if (!blob) return alert("保存失败，请截图留存");
@@ -199,21 +225,151 @@ function pocket() {
   showSheet();
 }
 
+const resumeKey = "journey-resume";
+let recovering = false;
+function remember() {
+  if (session) {
+    const t = selectedTrip();
+    history.replaceState(
+      t && screen === "trip" && upcoming(rows).length
+        ? { trip: t.id, dayIndex: days.indexOf(day) }
+        : null,
+      "",
+    );
+    return;
+  }
+  if (!session && sessionStorage.getItem(resumeKey))
+    sessionStorage.setItem(
+      resumeKey,
+      JSON.stringify({ day, mode: mode === "fun" ? "fun" : "line" }),
+    );
+}
+function setupRecovery() {
+  const controls = document.createElement("div");
+  controls.className = "recovery";
+  controls.innerHTML =
+    '<button type="button" id="prepare"></button><small id="prepared" role="status"></small>';
+  form.append(controls);
+  const btn = $("#prepare"),
+    hint = $("#prepared");
+  function paint() {
+    if (session) {
+      btn.textContent = "准备断网重连页";
+      hint.textContent =
+        "仅保存公开网页。断网刷新后需联网核验权限才能恢复，请同时保存图片。";
+      return;
+    }
+    const enabled = !!sessionStorage.getItem(resumeKey);
+    btn.textContent = enabled ? "关闭访客离线恢复" : "开启访客离线恢复";
+    hint.textContent = enabled
+      ? "已开启 · 在此标签页刷新可继续，关闭标签页可能丢失计划。"
+      : "只缓存公开网页文件。访客计划留在当前标签页，登录将关闭恢复。";
+  }
+  paint();
+  btn.onclick = async () => {
+    if (sessionStorage.getItem(resumeKey)) {
+      sessionStorage.removeItem(resumeKey);
+      paint();
+      network();
+      return;
+    }
+    if (!navigator.onLine || !navigator.serviceWorker) {
+      hint.textContent = "请联网并使用 HTTPS 或本机浏览器，也可保存图片。";
+      return;
+    }
+    btn.disabled = true;
+    hint.textContent = "正在准备离线页面…";
+    try {
+      const reg = await navigator.serviceWorker.register("/shell.js");
+      await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((_, reject) => setTimeout(reject, 12000)),
+      ]);
+      if (!reg.active) throw Error();
+      if (session) {
+        hint.textContent = "重连页已准备好 · 账户行程仍需联网读取";
+        return;
+      }
+      if (!repo.read()) repo.write(db);
+      sessionStorage.setItem(resumeKey, "{}");
+      remember();
+      paint();
+      network();
+    } catch {
+      hint.textContent = "准备失败，请检查网络与浏览器存储，或保存图片。";
+    } finally {
+      btn.disabled = false;
+    }
+  };
+}
+function retryConnection() {
+  const btn = $("#reconnect");
+  btn.disabled = true;
+  call("state")
+    .then((state) => {
+      if (session && session.account.id === state.account.id) {
+        const original = selectedTrip(),
+          latest = state.trips.find((t) => t.id === original?.id);
+        if (
+          !latest ||
+          latest.role !== original.role ||
+          latest.version !== original.version
+        ) {
+          location.reload();
+          return;
+        }
+        recovering = false;
+        network();
+        return;
+      }
+      sessionStorage.removeItem(resumeKey);
+      location.reload();
+    })
+    .catch((err) => {
+      if (err.code === 401 && !session) {
+        recovering = false;
+        network();
+        return;
+      }
+      if (err.code === 401) return clearSession();
+      btn.disabled = false;
+      btn.textContent = "连接失败 · 再试";
+    });
+}
+
 let session;
-try {
-  session = await call("state");
-} catch (err) {
-  if (err.code !== 401) {
-    $("main").innerHTML =
-      '<h2>暂时无法连接账户服务</h2><p>未加载任何私人计划。请检查本地服务后重试。</p><button id="retry">重试</button>';
-    $("#retry").onclick = () => location.reload();
-    throw err;
+while (true) {
+  try {
+    session = await call("state");
+    break;
+  } catch (err) {
+    if (
+      !err.code &&
+      sessionStorage.getItem(resumeKey) &&
+      sessionStorage.getItem("guest-v4")
+    )
+      recovering = true;
+    else if (err.code !== 401) {
+      $("main").innerHTML =
+        '<h2>当前无法核验账户</h2><p>请联网重试，或查看之前保存的出行卡。此页没有缓存账户行程。</p><button id="retry">重试</button>';
+      await new Promise((resolve) => {
+        $("#retry").onclick = () => {
+          $("#retry").disabled = true;
+          $("#retry").textContent = "正在连接…";
+          resolve();
+        };
+      });
+      continue;
+    }
+    break;
   }
 }
 const channel = window.BroadcastChannel
   ? new BroadcastChannel("journey-auth")
   : {};
 function clearSession() {
+  history.replaceState(null, "");
+  sessionStorage.removeItem(resumeKey);
   tracking.stop();
   send?.dispose();
   window.onmessage = null;
@@ -242,6 +398,27 @@ let db = await load(),
   p,
   rows,
   days;
+
+if (session) {
+  sessionStorage.removeItem(resumeKey);
+  const saved = history.state,
+    index = session.trips.findIndex((t) => t.id === saved?.trip);
+  if (index >= 0) {
+    db.index = index;
+    day = [...new Set(db.list[index].items.map((r) => r.date))][saved.dayIndex];
+    screen = "trip";
+  }
+  history.replaceState(null, "");
+} else if (sessionStorage.getItem(resumeKey)) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(resumeKey));
+    day = saved.day;
+    mode = saved.mode === "fun" ? "fun" : "line";
+    screen = "trip";
+  } catch {
+    sessionStorage.removeItem(resumeKey);
+  }
+}
 function update(data, selected) {
   try {
     if (!session) repo.write(data);
@@ -293,6 +470,17 @@ async function persist(data, selected, add) {
       "<h3>未能确认保存</h3><p>" +
       esc(err.message) +
       ' 先导出这次修改，再刷新核对服务器版本。草稿含账本，请妥善保管。</p><button id="draft" class="active">导出草稿</button><button id="reload">刷新</button><button id="discard">放弃修改</button>';
+    if (!err.code && !add) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.id = "retrySave";
+      retry.textContent = "按原版本重试保存";
+      retry.onclick = () => {
+        dialog.close();
+        persist(data, selected, false);
+      };
+      $("#draft").after(retry);
+    }
     $("#draft").onclick = () => exportPlan(plan);
     $("#reload").onclick = () => location.reload();
     $("#discard").onclick = () => dialog.close();
@@ -479,6 +667,7 @@ ${w ? `降水概率 ${esc(w.rain)}% · 最大风速 ${esc(w.wind)} km/h<p>${+w.r
       (btn.onclick = () => {
         if (mode === btn.dataset.map) return;
         mode = btn.dataset.map;
+        remember();
         draw(chosen || 0);
       }),
   );
@@ -494,6 +683,7 @@ ${w ? `降水概率 ${esc(w.rain)}% · 最大风速 ${esc(w.wind)} km/h<p>${+w.r
   function view(target, scroll = true) {
     if (screen === "trip" && target !== "trip") tracking.stop();
     screen = target;
+    remember();
     started = screen === "trip";
     document.body.classList.toggle("started", started);
     document.body.dataset.view = target;
@@ -874,6 +1064,47 @@ $("main").onclick = (e) => {
   if (d.act || d.reset || d.skip) {
     const x = d.act ? upcoming(rows)[0] : rows[d.reset ?? d.skip],
       state = d.act || (d.skip ? "跳过" : "");
+    if (state === "跳过") {
+      const locked = x.fixed || x.returnTrip || x.deadline || x.must;
+      const after = rows.map((r) => (r === x ? { ...x, state } : r)),
+        [now, next] = upcoming(after),
+        info = timing(after);
+      form.innerHTML =
+        "<h3>" +
+        (locked ? "保留关键站点" : "跳过这站？") +
+        "</h3><p>" +
+        esc(destination(x)) +
+        "</p><p>" +
+        (locked
+          ? "固定交通、截止时间或必去站点不能直接跳过。请先核对计划。"
+          : "接下来 · " +
+            esc(now ? destination(now) : "本段结束") +
+            "<br>下一站 · " +
+            esc(next ? destination(next) : "无") +
+            "<br>最晚安全出发 · " +
+            esc(info.value) +
+            "<br>" +
+            esc(info.goals.join(" / ")) +
+            "<br>原定时间不变，请重新核对交通耗时。") +
+        '</p><div class="tools">' +
+        (locked
+          ? ""
+          : '<button type="button" class="active" id="confirmSkip">确认跳过</button>') +
+        '<button type="button" id="backTrip">返回行程</button></div>';
+      if (!locked)
+        $("#confirmSkip").onclick = () => {
+          dialog.close();
+          save(
+            {
+              ...p,
+              items: p.items.map((r) => (r === x ? { ...x, state } : r)),
+            },
+            "跳过 · " + x.place,
+          );
+        };
+      showSheet();
+      return;
+    }
     save(
       { ...p, items: p.items.map((i) => (i === x ? { ...x, state } : i)) },
       (state || "撤销") + " · " + x.place,
