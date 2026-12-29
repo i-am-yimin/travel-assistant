@@ -24,6 +24,33 @@ export const repo = {
     return example;
   },
 };
+
+export function destination(row) {
+  return [
+    ...new Set(
+      [row.city, row.place, row.address, row.entrance]
+        .filter(Boolean)
+        .map((s) => s.trim()),
+    ),
+  ].join(" ");
+}
+const arrivalLimits = {
+  city: 48,
+  address: 160,
+  entrance: 64,
+  arrivalNote: 160,
+};
+function arrivalFields(leg) {
+  const out = {};
+  for (const [key, max] of Object.entries(arrivalLimits)) {
+    const s = leg[key];
+    if (s === undefined) continue;
+    if (typeof s !== "string" || s.length > max || /[\x00-\x1f]/.test(s))
+      throw Error("请检查站点地址或入口信息");
+    if (s.trim()) out[key] = s.trim();
+  }
+  return out;
+}
 export function validate(p) {
   const str = (x) => typeof x === "string" && x.length <= 5000;
   if (
@@ -96,6 +123,7 @@ export function validate(p) {
           date,
           time,
           place,
+          ...arrivalFields(leg),
           note,
           fixed: fixed || !!deadline || leg.returnTrip === true,
           deadline,

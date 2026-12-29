@@ -12,6 +12,7 @@ let started = false,
   chosen,
   recenter;
 import {
+  destination,
   repo,
   validate,
   delay,
@@ -29,6 +30,20 @@ const $ = (s) => document.querySelector(s),
       .replaceAll('"', "&quot;");
 const today = () => new Date(Date.now() + 28800000).toISOString().slice(0, 10);
 const nav = (x) => '<button type="button" data-nav="' + rows.indexOf(x) + '">';
+function arrival(x) {
+  const details = [x.city, x.address, x.entrance]
+    .filter(Boolean)
+    .map(esc)
+    .join(" · ");
+  return (
+    (details ? '<div class="arrival">' + details + "</div>" : "") +
+    (x.arrivalNote
+      ? '<small class="arrival">' + esc(x.arrivalNote) + "</small>"
+      : "")
+  );
+}
+const cardTarget = (x) =>
+  destination(x) + (x.arrivalNote ? " ｜ " + x.arrivalNote : "");
 const pins = new Map();
 function network() {
   const off = !navigator.onLine;
@@ -43,7 +58,7 @@ function network() {
     $("#handoff").hidden = off;
     $("#netHint").textContent = off
       ? "当前离线，可复制地点，联网后再打开地图。"
-      : "仅点击下方链接才向高德发送此地点或已核对的标记。行笺不会附带你的当前位置。请在高德确认终点、起点和交通方式。";
+      : "点链接将向高德发送相应地点、地址或标记，不附带当前位置。请在高德核对起终点和交通方式。";
   }
 }
 for (const name of ["online", "offline"]) addEventListener(name, network);
@@ -53,8 +68,8 @@ function navigateTo(i) {
   const url = new URL("https://uri.amap.com/" + (pin ? "marker" : "search"));
   url.search = new URLSearchParams({
     ...(pin
-      ? { position: pin.join(","), name: row.place, coordinate: "gaode" }
-      : { keyword: row.place, view: "map" }),
+      ? { position: pin.join(","), name: destination(row), coordinate: "gaode" }
+      : { keyword: destination(row), view: "map" }),
     src: "xingjian",
     callnative: "1",
   });
@@ -64,19 +79,45 @@ function navigateTo(i) {
     "<h3>确认目的地</h3><small>" +
     row.time +
     " · " +
-    (pin ? "已核对高德标记" : "按地点名称搜索 · 请留意同名地点") +
+    (pin
+      ? "你已核对该标记 · 请再次确认入口"
+      : "关键词搜索 · 尚未核实入口或分店") +
     '</small><textarea readonly aria-label="目的地">' +
-    esc(row.place) +
-    '</textarea><button type="button" id="copyPlace">复制地点</button><p role="status" id="netHint"></p><div id="handoff"><a class="active" target="_blank" rel="noreferrer" href="' +
+    esc(destination(row)) +
+    "</textarea>" +
+    (row.arrivalNote
+      ? '<small class="arrival">不发送至地图 · ' +
+        esc(row.arrivalNote) +
+        "</small>"
+      : "") +
+    '<button type="button" id="copyPlace">复制完整地点</button><p role="status" id="netHint"></p><div id="handoff"><a class="active" target="_blank" rel="noreferrer" href="' +
     native +
     '">打开高德地图 ↗</a><a target="_blank" rel="noreferrer" href="' +
     esc(url.href) +
     '">使用网页版 ↗</a></div><button type="button" id="backTrip">返回行程</button>';
+
+  if (row.address) {
+    const address = [row.city, row.address].filter(Boolean).join(" ");
+    const fallback = new URL("https://uri.amap.com/search");
+    fallback.search = new URLSearchParams({
+      keyword: address,
+      view: "map",
+      src: "xingjian",
+      callnative: "0",
+    });
+    const a = document.createElement("a");
+    a.href = fallback.href;
+    a.target = "_blank";
+    a.rel = "noreferrer";
+    a.id = "addressSearch";
+    a.textContent = "仅搜地址 ↗";
+    $("#handoff").append(a);
+  }
   $("#copyPlace").onclick = async (e) => {
     const button = e.currentTarget,
       area = form.querySelector("textarea");
     try {
-      await navigator.clipboard.writeText(row.place);
+      await navigator.clipboard.writeText(destination(row));
       button.textContent = "已复制";
     } catch {
       area.focus();
@@ -98,9 +139,9 @@ function pocket() {
   const lines = [
     "行笺   /   " + day,
     "当前站",
-    x.time + "   " + x.place,
+    x.time + "   " + cardTarget(x),
     "下一站",
-    next ? next.time + "   " + next.place : "已是最后一站",
+    next ? next.time + "   " + cardTarget(next) : "已是最后一站",
     "最晚安全出发",
     safe.value + "  " + (safe.conflict ? "计划冲突" : ""),
     ...safe.goals,
@@ -372,9 +413,9 @@ function render() {
 <section class="panel">
 <div class="hero">${
     x
-      ? `<small>现在 <span id="now"></span> · 计划 ${x.time}　<span id="clock"></span></small><h2>${esc(x.place)}</h2><div class="liveNext">下一站　${next ? next.time + " · " + esc(next.place) : "已是最后一站"}</div>
-<div class="deadline"><b>最晚安全出发　${safe.value}</b><small>${safe.conflict ? "计划冲突 · " : ""}${safe.goals.join(" / ")} · 按填写耗时估算</small></div><button id="pocket">离线出行卡 ↓</button><p>${esc(x.note)}</p>
-<div class="tools">${nav(x)}开始导航</button><button data-act="完成">完成</button><button data-act="跳过">跳过</button></div>
+      ? `<small>现在 <span id="now"></span> · 计划 ${x.time}　<span id="clock"></span></small><h2>${esc(x.place)}</h2>${arrival(x)}<div class="liveNext">下一站　${next ? next.time + " · " + esc([next.place, next.entrance].filter(Boolean).join(" · ")) : "已是最后一站"}</div>
+<div class="deadline"><b>最晚安全出发　${safe.value}</b><small>${safe.conflict ? "计划冲突 · " : ""}${safe.goals.join(" / ")} · 按填写耗时估算</small></div>
+<div class="tools">${nav(x)}开始导航</button><button data-act="完成">完成</button><button data-act="跳过">跳过</button></div><button id="pocket">离线出行卡 ↓</button><p>${esc(x.note)}</p>
 `
       : rows.length
         ? unconfirmed
@@ -390,7 +431,7 @@ function render() {
         r,
         i,
       ) => `<div id="row${i}" class="row ${r.state ? "muted" : ""}"><time>${r.time}</time><div>
-<button class="place" data-go="${i}">${esc(r.place)}</button>
+<button class="place" data-go="${i}">${esc(r.place)}</button>${arrival(r)}
 <small>${r.fixed ? (r.deadline || "固定") + " " : r.must ? "必去 " : ""}${r.state || (r === x ? "当前" : "")}</small>
 <p>${esc(r.note)}</p>
 ${leg(r, i)}
@@ -587,12 +628,12 @@ function pick(i, scroll) {
   chosen = i;
   document
     .querySelectorAll(".row")
-    .forEach((el, j) => el.classList.toggle("chosen", i === j));
+    .forEach((el) => el.classList.toggle("chosen", el.id === "row" + i));
   document
     .querySelectorAll("#atlas g[data-id]")
     .forEach((el, j) => el.classList.toggle("chosen", i === j));
   $("#details").innerHTML =
-    `<div><small>${x.state || (x === upcoming(rows)[0] ? "当前" : "站点")} ${i + 1}　 /　 ${x.time}</small><b>${esc(x.place)}</b>${leg(x, i)}${selectedTrip()?.role !== "viewer" ? `<button data-resume="${i}">从这里继续</button>` : ""}</div>${nav(x)}导航</button>`;
+    `<div><small>${x.state || (x === upcoming(rows)[0] ? "当前" : "站点")} ${i + 1}　 /　 ${x.time}</small><b>${esc(x.place)}</b>${arrival(x)}${leg(x, i)}${selectedTrip()?.role !== "viewer" ? `<button data-resume="${i}">从这里继续</button>` : ""}</div>${nav(x)}导航</button>`;
   if (scroll) {
     const el = $("#row" + i);
     $("article").scrollTop = el.offsetTop;
@@ -657,11 +698,31 @@ function station(old) {
       field("time", "时间", r.time, "time", "required") +
       field(
         "place",
-        "地点（含城市，供高德搜索）",
+        "地点全名（含分店名或车站全称）",
         r.place,
         "text",
         "required",
       ) +
+      '<details class="arrivalEdit" ' +
+      (arrival(r) ? "open" : "") +
+      "><summary>城市、地址和入口</summary>" +
+      field("city", "所在城市", r.city, "text", 'maxlength="48"') +
+      field("address", "街道和门牌", r.address, "text", 'maxlength="160"') +
+      field(
+        "entrance",
+        "具体入口或落客点",
+        r.entrance,
+        "text",
+        'maxlength="64" placeholder="如北广场 2 号进站口"',
+      ) +
+      field(
+        "arrivalNote",
+        "现场提醒（不发给地图）",
+        r.arrivalNote,
+        "text",
+        'maxlength="160"',
+      ) +
+      "<small>同行成员可见。请勿填写门禁密码等敏感信息。</small></details>" +
       '<label>交通或活动<select name="mode">' +
       [
         "待安排",
@@ -974,7 +1035,7 @@ function provider() {
     local ? "高德地图 · 本地调试" : "高德地图 · 需安全代理",
     "<p>保存即同意加载高德 SDK，并将当天 " +
       rows.length +
-      " 个地点名称发给高德检索。仅展示首个匹配地点，请核对地点。密钥仅供本次视图使用，保存后断开道路底图。</p>" +
+      " 个站点的城市、地点、地址和入口发给高德检索，不含现场提醒。仅展示首个匹配地点，请核对地点。密钥仅供本次视图使用，保存后断开道路底图。</p>" +
       field(
         "key",
         "Web 端 JS API Key",
@@ -1009,7 +1070,7 @@ function provider() {
         '<iframe referrerpolicy="no-referrer" allow="geolocation &apos;none&apos;" title="高德地图" sandbox="allow-scripts"></iframe>';
       send = amap(
         $("iframe"),
-        { ...options, places: rows.map((r) => r.place) },
+        { ...options, places: rows.map(destination) },
         (i) => pick(i, true),
         (msg) => (status.textContent = msg),
         (i, pos) => pins.set(i, pos),

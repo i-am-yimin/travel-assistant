@@ -1177,3 +1177,46 @@ html {
 #copyPlace {
   color: var(--blue);
 }
+
+.arrival {
+  display: block;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  margin: 4px 0 8px;
+  font-size: 14px;
+}
+.arrivalEdit {
+  margin: 8px 0 16px;
+}
+.arrivalEdit summary {
+  padding: 12px 0;
+  color: var(--blue);
+  cursor: pointer;
+}
+textarea[aria-label="目的地"] {
+  min-height: 92px;
+  overflow-wrap: anywhere;
+}
+.liveNext {
+  overflow-wrap: anywhere;
+}
+
+textarea[aria-label="目的地"] {
+  margin: 8px 0;
+}
+#handoff {
+  align-items: center;
+}
+#handoff a {
+  display: inline-flex;
+  align-items: center;
+}
+#handoff:not([hidden]) {
+  row-gap: 0;
+}
+.hero p:empty {
+  display: none;
+}
+.started .hero .tools {
+  margin-top: 10px;
+}

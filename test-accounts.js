@@ -177,6 +177,9 @@ try {
   await click("form .active");
   await click("#add");
   await fill("place", "杭州站");
+  await click(".arrivalEdit summary");
+  await fill("entrance", "示例落客区");
+  await fill("arrivalNote", "同伴集合");
   await click("form .active");
   await page.locator("#row0").waitFor();
   await click(".dock [data-view=home]");
@@ -232,6 +235,8 @@ try {
   await second.click(".dock [data-view=plan]");
   assert.equal(await second.locator("#add").isVisible(), false);
   assert.equal(await second.locator("[data-resume]").count(), 0);
+  assert.match(await second.innerText("#row0"), /示例落客区/);
+  assert(await second.isHidden("[data-edit]"));
   await second.click("#book");
   assert.match(await second.innerText("form"), /1\.25/);
   await click("#dismiss");
@@ -250,6 +255,10 @@ try {
   await peer.waitForSelector("#start");
   await peer.click(".dock [data-view=plan]");
   await peer.click("#row0 [data-nav]");
+  assert.equal(
+    await peer.inputValue("textarea[aria-label=目的地]"),
+    "杭州站 示例落客区",
+  );
   await click("#logout");
   await peer.getByText(/访客体验 ·/).waitFor({ timeout: 8000 });
   assert(!(await peer.content()).includes("账户测试旅行"));

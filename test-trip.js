@@ -21,7 +21,19 @@ const items = [
   returnTrip: i === 4,
   state: "",
 }));
+Object.assign(items[1], {
+  city: "示例市",
+  address: "湖畔路 1 号",
+  entrance: "西门 & B 口",
+  arrivalNote: "等同伴集合",
+});
+const target = "示例市 湖边茶座 湖畔路 1 号 西门 & B 口";
 const sample = validate({ title: "湖畔行", memo: "", budget: "", items });
+for (const entrance of [42, "长".repeat(65)])
+  assert.throws(
+    () => validate({ ...sample, items: [{ ...items[1], entrance }] }),
+    /入口/,
+  );
 const before = structuredClone(sample);
 const resumed = structuredClone(sample.items);
 resumed[1].resume = true;
@@ -74,6 +86,28 @@ try {
   await click("#start");
   await click("#locate");
   await page.getByText(/定位不可用/).waitFor();
+  await click('g[data-id="1"]');
+  await click("#details [data-nav]");
+  assert.equal(await page.inputValue("textarea[aria-label=目的地]"), target);
+  const search = new URL(await page.getAttribute("#handoff a.active", "href"));
+  assert.equal(search.searchParams.get("keyword"), target);
+  assert.equal(
+    new URL(await page.getAttribute("#addressSearch", "href")).searchParams.get(
+      "keyword",
+    ),
+    "示例市 湖畔路 1 号",
+  );
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text) => (window.copied = text) },
+    }),
+  );
+  await click("#copyPlace");
+  assert.equal(await page.evaluate(() => window.copied), target);
+  await page.evaluate(() => delete navigator.clipboard);
+  assert(!decodeURIComponent(search.href).includes("等同伴"));
+  await click("#backTrip");
   await page.context().setOffline(true);
   await click('g[data-id="1"]');
   assert.equal(await page.innerText(".hero h2"), "早市");
@@ -90,7 +124,7 @@ try {
     await click("#pocket");
     assert.match(
       await page.getAttribute("#snapshot canvas", "aria-label"),
-      /湖边茶座.*城市展览馆.*14:00.*15:00.*16:00/,
+      /湖边茶座.*西门.*等同伴.*城市展览馆.*14:00.*15:00.*16:00/,
     );
     assert(
       await page.evaluate(
@@ -109,6 +143,8 @@ try {
     await click("#backTrip");
     await click(".hero [data-nav]");
     assert(await page.isHidden("#handoff"));
+    assert.equal(await page.inputValue("textarea[aria-label=目的地]"), target);
+    await page.screenshot({ path: "private/arrival" + width + ".png" });
     await click("#copyPlace");
     await page.getByText(/已复制|已选中/).waitFor();
     await click("#backTrip");

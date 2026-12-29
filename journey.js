@@ -1,4 +1,4 @@
-import { delay, upcoming, differences, timing } from "./model.js";
+import { destination, delay, upcoming, differences, timing } from "./model.js";
 import { total, format } from "./ledger.js";
 export function landscape() {
   return `<svg class="landscape" viewBox="0 0 840 360" preserveAspectRatio="xMidYMid slice" aria-label="海湾日出插画" role="img">
@@ -53,7 +53,8 @@ export function tools({ p, day, rows, modal, form, dialog, save, esc }) {
                   x.date,
                   x.time,
                   x.fixed ? "固定" : "",
-                  x.place,
+                  destination(x),
+                  x.arrivalNote || "",
                   x.mode,
                   x.note,
                   x.state,

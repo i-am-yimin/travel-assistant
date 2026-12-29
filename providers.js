@@ -79,6 +79,8 @@ export function amap(frame, options, onPick, status, pin) {
           "核对第 " +
             (e.data.pick + 1) +
             " 站：" +
+            options.places[e.data.pick] +
+            "\n高德候选：" +
             e.data.name +
             " " +
             e.data.address +

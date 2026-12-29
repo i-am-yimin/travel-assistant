@@ -132,6 +132,9 @@ try {
     await click("#add");
     await fill("time", time);
     await fill("place", "杭州 & 西湖");
+    await click(".arrivalEdit summary");
+    await fill("entrance", "示例北门");
+    await fill("arrivalNote", "不外发");
     if (time === "10:00") await click("[name=fixed]");
     await click("form .active");
   }
@@ -158,7 +161,7 @@ try {
     new URL(
       await page.getAttribute("#handoff a.active", "href"),
     ).searchParams.get("keyword"),
-    "杭州 & 西湖",
+    "杭州 & 西湖 示例北门",
   );
   await page
     .context()
@@ -221,6 +224,7 @@ Polyline:class {}
   await click(".hero [data-nav]");
   const marker = new URL(await page.getAttribute("#handoff a.active", "href"));
   assert.equal(marker.pathname, "/marker");
+  assert.equal(marker.searchParams.get("name"), "杭州 & 西湖 示例北门");
   assert.equal(marker.searchParams.get("position"), "121.287689,31.234527");
   assert.equal(
     new URL(
