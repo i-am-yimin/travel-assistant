@@ -174,3 +174,36 @@ export async function checkHealth() {
   }
 }
 export const config = { mail: test, registration: !production };
+
+const pendingPages = new Map();
+export async function pageAccess(req) {
+  const value = (req.headers.cookie || "")
+    .split(/;\s*/)
+    .find((x) => x.startsWith(cookie + "="))
+    ?.slice(cookie.length + 1);
+  if (!value || !/^[a-f0-9]{64}$/.test(value)) return false;
+  const key = hash(value);
+  if (pendingPages.has(key)) return pendingPages.get(key);
+  if (running >= 4) throw Error("busy");
+  const check = checkPage(key);
+  pendingPages.set(key, check);
+  try {
+    return await check;
+  } finally {
+    pendingPages.delete(key);
+  }
+}
+async function checkPage(key) {
+  running++;
+  try {
+    const [code] = await query({
+      action: "pageAccess",
+      session: key,
+      data: {},
+    });
+    if (code !== 200 && code !== 401) throw Error("storage");
+    return code === 200;
+  } finally {
+    running--;
+  }
+}

@@ -6,6 +6,7 @@
     "start": "node server.js",
     "test": "node test.js && node test-trip.js",
     "test:accounts": "node test-accounts.js",
+    "test:production": "node test-production.js",
     "test:security": "node test-security.js"
   },
   "devDependencies": {

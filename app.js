@@ -44,6 +44,7 @@ function arrival(x) {
 }
 const cardTarget = (x) =>
   destination(x) + (x.arrivalNote ? " ｜ " + x.arrivalNote : "");
+const restricted = document.documentElement.dataset.restricted === "true";
 const pins = new Map();
 function network() {
   const off = !navigator.onLine;
@@ -212,7 +213,7 @@ function pocket() {
     '<h3>离线出行卡</h3><div id="snapshot"></div><p>静态图片含地点与时间，退出后文件仍会保留。请仅在个人设备保存，计划变化后重新生成。</p><div class="tools"><button type="button" class="active" id="saveCard">保存图片</button><button type="button" id="backTrip">返回行程</button></div>';
   canvas.setAttribute("aria-label", lines.join(" · "));
   $("#snapshot").append(canvas);
-  setupRecovery();
+  if (!restricted) setupRecovery();
   $("#saveCard").onclick = () =>
     canvas.toBlob((blob) => {
       if (!blob) return alert("保存失败，请截图留存");
@@ -344,6 +345,7 @@ while (true) {
     break;
   } catch (err) {
     if (
+      !restricted &&
       !err.code &&
       sessionStorage.getItem(resumeKey) &&
       sessionStorage.getItem("guest-v4")
@@ -363,6 +365,10 @@ while (true) {
     }
     break;
   }
+}
+if (restricted && !session) {
+  location.replace("/");
+  await new Promise(() => {});
 }
 const channel = window.BroadcastChannel
   ? new BroadcastChannel("journey-auth")
@@ -739,13 +745,13 @@ function draw(index) {
     : fun
       ? "趣味示意 · 非地理比例"
       : "换乘简图 · 非地理比例";
-  $("#provider").hidden = !road;
+  $("#provider").hidden = !road || restricted;
   $("#provider").textContent = "配置高德";
   $(".zoom").hidden = road;
   $("#plus").hidden = $("#minus").hidden = false;
   const { points, W, H, lines, html } = diagram(rows, fun, esc);
   $("#atlas").innerHTML = road
-    ? '<div class="offline"><svg width="68" height="66" viewBox="0 0 64 64"><path d="M7 15L24 8L41 16L57 9V48L41 55L24 47L7 54ZM24 8V47M41 16V55" stroke="#72ddff" fill="none" stroke-width="3"/></svg><b>尚未启用道路底图</b><small>配置高德，或点下方导航打开地图</small></div>'
+    ? `<div class="offline"><svg width="68" height="66" viewBox="0 0 64 64"><path d="M7 15L24 8L41 16L57 9V48L41 55L24 47L7 54ZM24 8V47M41 16V55" stroke="#72ddff" fill="none" stroke-width="3"/></svg><b>尚未启用道路底图</b><small>${restricted ? "仅提供高德地点搜索，未启用实时道路图" : "配置高德，或点下方导航打开地图"}</small></div>`
     : rows.length
       ? html
       : "<h3>添加站点后，这里会生成路线</h3>";

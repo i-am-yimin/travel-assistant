@@ -1,4 +1,11 @@
-import { api, host, production, checkHealth, config } from "./api.js";
+import {
+  pageAccess,
+  api,
+  host,
+  production,
+  checkHealth,
+  config,
+} from "./api.js";
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 const port = Number(process.env.PORT || 4173);
@@ -14,6 +21,7 @@ const types = new Map(
     "/ledger.js": "text/javascript",
     "/journey.js": "text/javascript",
     "/shell.js": "text/javascript",
+    "/gate.js": "text/javascript",
     "/app.js": "text/javascript",
     "/model.js": "text/javascript",
     "/account.js": "text/javascript",
@@ -63,9 +71,28 @@ http
       res.writeHead(404).end();
       return;
     }
+    let gate = false;
+    if (production) {
+      if (["/shell.js", "/map.html", "/map.js"].includes(path)) {
+        res.writeHead(404).end();
+        return;
+      }
+      if (!["/gate.js", "/style.css"].includes(path)) {
+        try {
+          gate = !(await pageAccess(req));
+        } catch {
+          res.writeHead(503).end();
+          return;
+        }
+        if (gate && path !== "/") {
+          res.writeHead(401).end();
+          return;
+        }
+      }
+    }
     try {
       const body = await readFile(
-        path === "/" ? "index.html" : path.slice(1),
+        gate ? "gate.html" : path === "/" ? "index.html" : path.slice(1),
         "utf8",
       );
       res
@@ -80,7 +107,12 @@ http
               : "default-src 'self'; connect-src 'self' https://geocoding-api.open-meteo.com https://api.open-meteo.com; frame-ancestors 'none'; base-uri 'none'",
           "Referrer-Policy": "no-referrer",
         })
-        .end(body.replace(/^\uFEFF/, ""));
+        .end(
+          (production && !gate && path === "/"
+            ? body.replace("<html ", '<html data-restricted="true" ')
+            : body
+          ).replace(/^\uFEFF/, ""),
+        );
     } catch {
       res.writeHead(404).end();
     }

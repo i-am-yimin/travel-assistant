@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>行笺 · 受限测试</title
+  ><link rel="stylesheet" href="/style.css" />
+  <main class="welcome">
+    <h1>行笺</h1>
+    <h2>登录受限测试站</h2>
+    <p>仅限已获授权的测试成员。注册与邮件找回已关闭。</p>
+    <form method="post" action="/api/login">
+      <label
+        >邮箱<input
+          name="email"
+          type="email"
+          required
+          autocomplete="username"
+          maxlength="254"
+      /></label>
+      <label
+        >密码<input
+          name="password"
+          type="password"
+          required
+          autocomplete="current-password"
+          minlength="12"
+          maxlength="256"
+      /></label>
+      <button class="active">登录</button>
+      <p role="status"></p>
+    </form>
+  </main>
+  <script src="/gate.js" defer></script>
+</html>

@@ -6,7 +6,7 @@
 
 ## 部署模板
 
-Dockerfile 仅复制白名单文件，使用非 root 运行。compose.yaml 把数据卷挂在 /srv/journey/private/production，后端仅映射宿主机回环端口 4180。PUBLIC_ORIGIN 必须是精确 HTTPS 来源，不带路径或结尾斜杠。用 docker compose config 先检查展开配置，在独立预发布环境验证构建与卷权限。Caddyfile.example 只展示宿主机代理及 Host 透传方式，不含真实域名。若使用其他代理也须只对外提供 HTTPS，并在边界实施限流、请求大小和超时。生产禁用注册和邮件，在接通受控注册前仅用于验收匿名体验。不要把现有开发库当作生产库。
+Dockerfile 仅复制白名单文件，使用非 root 运行。compose.yaml 把数据卷挂在 /srv/journey/private/production，后端仅映射宿主机回环端口 4180。PUBLIC_ORIGIN 必须是精确 HTTPS 来源，不带路径或结尾斜杠。用 docker compose config 先检查展开配置，在独立预发布环境验证构建与卷权限。Caddyfile.example 只展示宿主机代理及 Host 透传方式，不含真实域名。若使用其他代理也须只对外提供 HTTPS，并在边界实施限流、请求大小和超时。生产禁用注册和邮件。仅使用[受限测试站发布清单](PREVIEW.md)初始化授权成员，生产模式关闭访客入口和离线网页缓存。不要把现有开发库当作生产库。
 
 GET /healthz 检查数据库可连接和迁移版本，返回 200 或 503，不作全面健康审计。首次访问可执行迁移，升级前先对旧库留冷备。生产结构日志仅保留事件类别、响应码、耗时，禁止记录请求体、查询参数、邮箱、位置、Cookie 和密钥。代理日志同样脱敏。注意 503、429、超时和磁盘空间。应用仅支持单节点 SQLite，反向代理下源 IP 限流会共用额度，部署前解决。
 

@@ -201,6 +201,8 @@ def handle():
                WHERE s.digest=? AND s.expires>?""",sid,now)
     if not who:
         return 401, {}
+    if action=="pageAccess":
+        return 200, {}
     me=who["id"]
     if action=="logout":
         run("DELETE FROM sessions WHERE digest=?",sid)

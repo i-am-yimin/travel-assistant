@@ -20,3 +20,6 @@
 !backup.py
 
 !shell.js
+!gate.html
+!gate.js
+!provision.py
