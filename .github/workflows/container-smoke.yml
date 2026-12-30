@@ -1,0 +1,31 @@
+name: Journey container smoke
+on:
+  push:
+    branches: [ci/journey-container-check]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PUBLIC_ORIGIN: https://journey-ci.invalid
+      COMPOSE_PROJECT_NAME: journey-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check and build isolated stack
+        run: |
+          docker version --format '{{.Server.Version}}'
+          docker compose version
+          docker compose config --quiet
+          docker compose build journey
+      - name: Verify access, volume and cgroup
+        run: python3 ci/container_smoke.py
+      - name: Remove only this run's project
+        if: always()
+        run: |
+          docker compose down --volumes --rmi local
+          test -z "$(docker volume ls -q --filter label=com.docker.compose.project=$COMPOSE_PROJECT_NAME)"
+          test -z "$(docker ps -aq --filter label=com.docker.compose.project=$COMPOSE_PROJECT_NAME)"
