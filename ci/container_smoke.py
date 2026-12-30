@@ -51,7 +51,13 @@ def up():
     info = json.loads(docker("inspect", cid))[0]
     assert info["State"]["Health"]["Status"] == "healthy"
     assert info["HostConfig"]["ReadonlyRootfs"]
-    assert info["HostConfig"]["Memory"] == 2**30
+    config = info["HostConfig"]
+    assert config["Memory"] == 2**30
+    assert config["NanoCpus"] == 10**9 and config["PidsLimit"] == 64
+    rotation = config["LogConfig"]
+    assert rotation["Type"] == "local"
+    assert rotation["Config"]["max-size"] == "5m" and rotation["Config"]["max-file"] == "3"
+    print("Limits: CPU=1 PIDs=64 local logs=5m x 3")
     assert info["NetworkSettings"]["Ports"]["4173/tcp"][0]["HostIp"] == "127.0.0.1"
     assert info["RestartCount"] == 0
     assert web("/healthz") == {"ok": True}
@@ -103,7 +109,13 @@ account = web("/api/state", {}, cookie)["account"]["id"]
 plan = dict(title="CI fixture", memo="", budget="", items=[])
 trip = web("/api/create", dict(account=account, plan=plan), cookie)["id"]
 report(group, "Seed and single login")
+probe = Path("ci/volume_probe.py").read_text()
+print(compose("exec", "-T", "journey", "python3", "-", payload=probe))
 logs(first)
+# Recreate the previously observed 0755/0644 layout only in this disposable project.
+compose("stop", "journey")
+compose("run", "--rm", "--no-deps", "-T", "journey", "sh", "-ec",
+        "chmod 755 private/production; chmod 644 private/production/travel.sqlite3")
 second, group = up()
 assert first != second
 report(group, "Recreated health")
@@ -120,5 +132,6 @@ with concurrent.futures.ThreadPoolExecutor(2) as pool:
 report(group, "Concurrent two logins")
 assert web("/api/state", {}, a)["trips"][0]["id"] == trip
 assert not web("/api/state", {}, b)["trips"]
+print(compose("exec", "-T", "journey", "python3", "-", payload=probe))
 logs(second)
 print("PASS: restricted gate, auth, persistence, isolation and resource limits")

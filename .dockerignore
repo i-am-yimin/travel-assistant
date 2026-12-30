@@ -23,3 +23,5 @@
 !gate.html
 !gate.js
 !provision.py
+
+!volume_guard.py

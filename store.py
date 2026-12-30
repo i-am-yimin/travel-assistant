@@ -15,7 +15,8 @@ folder = root / "private" / ("tests" if sys.argv[1] == "test" else ("production"
 is_test=sys.argv[1]=='test' and os.environ.get('NODE_ENV')=='test'
 if is_test:
     folder=folder / str(uuid.UUID(os.environ['TRAVEL_TEST']))
-folder.mkdir(exist_ok=True, parents=True)
+os.umask(0o077)
+folder.mkdir(mode=0o700, exist_ok=True, parents=True)
 db = sqlite3.connect(folder / "travel.sqlite3", timeout=5)
 db.row_factory = sqlite3.Row
 db.execute("PRAGMA foreign_keys=ON")
